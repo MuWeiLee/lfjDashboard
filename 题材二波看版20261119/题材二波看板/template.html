@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>题材二波形态看板</title>
+<style>
+  :root{
+    --bg:#0b0f16; --bg2:#111827; --panel:#131a24; --panel2:#182231;
+    --line:#22303f; --line2:#2c3d51;
+    --txt:#e6edf6; --txt2:#9db0c6; --txt3:#64778c;
+    --up:#f6465d; --down:#2ebd85;
+    --gold:#e8b339; --blue:#4aa8ff; --gray:#7d8ea3; --red:#ff6b6b;
+    --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  body{padding:22px 26px 60px;max-width:1560px;margin:0 auto}
+  a{color:var(--blue);text-decoration:none}
+  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--txt2)}
+  header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;
+    padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:18px}
+  h1{font-size:21px;font-weight:600;letter-spacing:.5px;display:flex;align-items:center;gap:10px}
+  h1 .dot{width:9px;height:9px;border-radius:50%;background:var(--up);box-shadow:0 0 12px var(--up)}
+  .sub{color:var(--txt3);font-size:12px;margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+  .sub b{color:var(--txt2);font-weight:500}
+  .badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:4px;font-size:11px;
+    border:1px solid var(--line2);color:var(--txt2);background:var(--panel2)}
+  .bench{display:flex;gap:10px;flex-wrap:wrap}
+  .bench .item{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:96px}
+  .bench .k{font-size:11px;color:var(--txt3);margin-bottom:2px}
+  .bench .v{font-size:16px;font-weight:600}
+
+  .refresh-box{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:132px}
+  .btn-refresh{display:inline-flex;align-items:center;gap:7px;padding:8px 15px;border-radius:8px;
+    border:1px solid #3b5b80;background:#1d2a3c;color:#cfe4ff;font-size:13px;cursor:pointer;transition:.15s}
+  .btn-refresh:hover{background:#24354b;border-color:#4d76a3}
+  .btn-refresh:disabled{opacity:.6;cursor:not-allowed}
+  .btn-refresh .spin{display:inline-block;font-size:14px;line-height:1}
+  .btn-refresh.loading .spin{animation:spin 1.1s linear infinite}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  .refresh-state{font-size:11px;color:var(--txt3);text-align:right;max-width:250px;line-height:1.4}
+  .refresh-state.err{color:var(--up)}
+
+  .kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
+  .kpi{background:linear-gradient(180deg,var(--panel),var(--bg2));border:1px solid var(--line);
+    border-radius:10px;padding:12px 14px;position:relative;overflow:hidden}
+  .kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--blue);opacity:.8}
+  .kpi.k-watch:before{background:var(--gold)} .kpi.k-start:before{background:var(--up)}
+  .kpi.k-observe:before{background:var(--blue)} .kpi.k-fade:before{background:var(--gray)}
+  .kpi.k-total:before{background:#8b5cf6}
+  .kpi .k{font-size:11px;color:var(--txt3);letter-spacing:.5px}
+  .kpi .v{font-size:25px;font-weight:650;margin-top:2px;line-height:1.15}
+  .kpi .x{font-size:11px;color:var(--txt3);margin-top:2px}
+
+  .grid{display:grid;grid-template-columns:1.72fr 1fr;gap:14px;margin-bottom:16px;align-items:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .card-h{display:flex;justify-content:space-between;align-items:center;gap:12px;
+    padding:12px 16px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.015)}
+  .card-h .t{font-size:14px;font-weight:600}
+  .card-h .s{font-size:11px;color:var(--txt3)}
+  .card-b{padding:12px 16px}
+
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .tab{padding:5px 11px;border-radius:6px;border:1px solid var(--line2);background:transparent;
+    color:var(--txt2);cursor:pointer;font-size:12px;transition:.15s}
+  .tab:hover{background:var(--panel2);color:var(--txt)}
+  .tab.on{background:#1d2a3c;border-color:#3b5b80;color:#cfe4ff}
+  .tab .n{opacity:.65;margin-left:4px;font-size:11px}
+  select,input{background:var(--panel2);border:1px solid var(--line2);color:var(--txt);
+    border-radius:6px;padding:5px 9px;font-size:12px;outline:none}
+  input::placeholder{color:var(--txt3)}
+
+  table{width:100%;border-collapse:collapse}
+  thead th{position:sticky;top:0;background:#0f1721;color:var(--txt3);font-weight:500;font-size:11px;
+    text-align:right;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:2}
+  thead th:nth-child(1),thead th:nth-child(2){text-align:left}
+  tbody td{padding:9px 10px;border-bottom:1px solid rgba(34,48,63,.55);text-align:right;
+    font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  tbody td:nth-child(1),tbody td:nth-child(2){text-align:left}
+  tbody tr{cursor:pointer;transition:background .12s}
+  tbody tr:hover{background:#16202d}
+  tbody tr.sel{background:#1a2738;box-shadow:inset 3px 0 0 var(--blue)}
+  .rank{color:var(--txt3);width:26px;display:inline-block;font-size:11px}
+  .nm{font-weight:500}
+  .code{color:var(--txt3);font-size:11px;margin-left:6px}
+  .band{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;font-weight:500;border:1px solid}
+  .b-start{color:#ff8b98;border-color:#4b2430;background:#2a141a}
+  .b-watch{color:#ffd166;border-color:#4b3d18;background:#2b2410}
+  .b-observe{color:#8cc8ff;border-color:#1d3b57;background:#122333}
+  .b-fade{color:#93a2b4;border-color:#2c3a49;background:#1a232d}
+  .score{font-weight:650;font-size:14px}
+  .barcell{display:flex;align-items:center;gap:7px;justify-content:flex-end}
+  .bar{height:5px;border-radius:3px;background:#233346;width:56px;position:relative;overflow:hidden}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+  .mini{font-size:11px;color:var(--txt3)}
+  .scroll{max-height:520px;overflow:auto}
+  .scroll::-webkit-scrollbar{width:8px;height:8px}
+  .scroll::-webkit-scrollbar-thumb{background:#26374a;border-radius:4px}
+
+  .chart-wrap{padding:6px 10px 2px}
+  svg{display:block;width:100%}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;padding:6px 16px 12px;font-size:11px;color:var(--txt3)}
+  .legend i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
+
+  .track{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .titem{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--gold);
+    border-radius:8px;padding:11px 13px}
+  .titem .h{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .titem .h .n{font-weight:600}
+  .titem .h .sc{font-size:12px;color:var(--gold)}
+  .titem .line{font-size:12px;color:var(--txt2);margin-top:3px}
+  .titem .cond{margin-top:8px;padding:7px 9px;background:#1b2635;border-radius:6px;font-size:12px;color:#cfe0f0}
+  .titem .cond b{color:#ffd166}
+  .empty{padding:26px;text-align:center;color:var(--txt3);font-size:13px}
+
+  .note{background:linear-gradient(90deg,#1d1608,#131a24);border:1px solid #4a3a14;border-radius:8px;
+    padding:10px 14px;font-size:12px;color:#e8c67a;margin-bottom:16px}
+  footer{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);color:var(--txt3);font-size:11px;line-height:1.9}
+  footer b{color:var(--txt2);font-weight:500}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+
+  /* drawer */
+  .drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.2s;z-index:40}
+  .drawer-bg.on{opacity:1;pointer-events:auto}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:94vw;background:#0e151f;
+    border-left:1px solid var(--line2);box-shadow:var(--shadow);transform:translateX(102%);
+    transition:transform .24s cubic-bezier(.4,0,.2,1);z-index:41;display:flex;flex-direction:column}
+  .drawer.on{transform:none}
+  .drawer-h{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start}
+  .drawer-h h3{font-size:16px;font-weight:600}
+  .drawer-h .c{font-size:11px;color:var(--txt3);margin-top:3px}
+  .x-btn{background:none;border:1px solid var(--line2);color:var(--txt2);border-radius:6px;
+    width:28px;height:28px;cursor:pointer;font-size:15px;line-height:1}
+  .drawer-b{overflow:auto;padding:14px 18px 28px}
+  .dp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+  .dp .cell{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:8px 10px}
+  .dp .cell .k{font-size:11px;color:var(--txt3)}
+  .dp .cell .v{font-size:14px;font-weight:600;margin-top:1px}
+  .calc{font-size:12px;color:var(--txt2);background:#0f1922;border:1px solid var(--line);
+    border-radius:8px;padding:10px 12px;margin-bottom:14px}
+  .calc .row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed rgba(44,61,81,.5)}
+  .calc .row:last-child{border:0}
+  .calc .row .f{color:var(--txt3);font-size:11px}
+  .sec-t{font-size:12px;color:var(--txt3);margin:14px 0 8px;letter-spacing:.4px}
+  @media(max-width:1180px){.grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(3,1fr)}}
+  @media(max-width:720px){body{padding:14px}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span class="dot"></span>题材二波形态看板</h1>
+    <div class="sub">
+      <span>交易日 <b id="tradeDate">--</b></span>
+      <span>刷新时间 <b id="genTime">--</b></span>
+      <span>观察窗口 <b id="winN">--</b></span>
+      <span class="badge">数据源：Wind 万得金融数据服务</span>
+    </div>
+  </div>
+  <div class="bench" id="bench"></div>
+  <div class="refresh-box">
+    <button id="btnRefresh" class="btn-refresh" title="重新从 Wind 取数并生成看板">
+      <span class="spin">⟳</span><span id="btnText">刷新数据</span>
+    </button>
+    <div class="refresh-state" id="refreshState">--</div>
+  </div>
+</header>
+
+<div id="marketNote" class="note" style="display:none"></div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="grid">
+  <div class="card">
+    <div class="card-h">
+      <div>
+        <div class="t">筛选结果</div>
+        <div class="s" id="tableSub">按分档优先排序</div>
+      </div>
+      <div class="toolbar">
+        <input id="search" placeholder="搜索指数 / 代码" style="width:140px">
+        <select id="sortSel">
+          <option value="band">按分档优先</option>
+          <option value="score">按总分</option>
+          <option value="shrink">按缩量质量</option>
+          <option value="resilience">按抗跌度</option>
+          <option value="ignition">按放量比</option>
+          <option value="amt">按成交额</option>
+          <option value="chg">按当日涨跌</option>
+        </select>
+      </div>
+    </div>
+    <div class="card-b" style="padding:10px 16px 12px">
+      <div class="toolbar" id="tabs"></div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:150px">指数</th>
+            <th style="width:74px">分档</th>
+            <th>总分</th>
+            <th>当日涨跌</th>
+            <th>成交额(亿)</th>
+            <th>峰值(亿/日期)</th>
+            <th>缩量质量</th>
+            <th>5日/前5日</th>
+            <th>抗跌度</th>
+            <th>放量比</th>
+            <th>主力净流入(亿)</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty" id="empty" style="display:none">没有符合条件的指数</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h">
+      <div>
+        <div class="t">缩量质量 × 抗跌度</div>
+        <div class="s">仅显示已启动 / 待确认；圆点大小=成交额，虚线=50/65 分界线，右下角=缩量充分且抗跌</div>
+      </div>
+    </div>
+    <div class="chart-wrap"><div id="scatter"></div></div>
+    <div class="legend">
+      <span><i style="background:var(--up)"></i>已启动</span>
+      <span><i style="background:var(--gold)"></i>待确认</span>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h">
+    <div>
+      <div class="t">跟踪清单 · 待确认标的的启动条件</div>
+      <div class="s">放量比 ≥ 0.60 且当日涨幅 ≥ +2%，并经近2日量能确认，视为二波启动</div>
+    </div>
+  </div>
+  <div class="card-b"><div class="track" id="trackList"></div></div>
+</div>
+
+<footer>
+  <b>量能口径</b>：水位 = 近5日平均成交额 / N日峰值成交额；趋势 = 近5日均额 / 前5日均额（&lt;1 表示仍在缩量）；
+  地量 = 近10日最低单日成交额 / 峰值；缩量质量分 = 水位 40% + 趋势 35% + 连续性 25%（连续性 = 地量确认 50% + 连缩天数 50%）。<br>
+  <b>抗跌度</b> = (1+指数25日区间涨幅)/(1+万得全A 25日区间涨幅)-1；放量比 = 当日成交额 / 峰值成交额。<br>
+  <b>打分</b>：缩量质量 40% + 抗跌 35% + 启动 25%，各因子归一到 0-100；当日涨幅≥2% 时启动因子额外 +10 分（上限 100）。<br>
+  <b>分档</b>：已启动（放量比≥0.60、当日涨≥2%，且近2日均量/峰值≥0.55 确认）→ 待确认（水位≤0.40 且趋势≤0.90，或缩量质量≥65；抗跌≥-5%）
+  → 观察（缩量质量≥50 或水位≤0.60，且抗跌≥-15%）→ 退潮（近2日均量比≥0.60 且当日下跌，或抗跌&lt;-15%）。<br>
+  <b>限制</b>：阈值为经验口径，适用于存量博弈市场；指数口径不代表个股；本看板为技术形态统计，不构成投资建议。
+  收盘后自动刷新，历史快照保存在 data/history/。
+</footer>
+
+<div class="drawer-bg" id="drawerBg"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-h">
+    <div>
+      <h3 id="dName">--</h3>
+      <div class="c" id="dCode">--</div>
+    </div>
+    <button class="x-btn" id="dClose">×</button>
+  </div>
+  <div class="drawer-b" id="dBody"></div>
+</div>
+
+<script>
+const DATA = __DASHBOARD_DATA__;
+const BANDS = ['已启动','待确认','观察','退潮'];
+const BCOLOR = {'已启动':'#f6465d','待确认':'#e8b339','观察':'#4aa8ff','退潮':'#7d8ea3'};
+const BCLS = {'已启动':'b-start','待确认':'b-watch','观察':'b-observe','退潮':'b-fade'};
+
+const fmt = (v,d=2)=> (v===null||v===undefined||isNaN(v))?'--':Number(v).toFixed(d);
+const pct = (v,d=2)=> (v===null||v===undefined||isNaN(v))?'--':(v>0?'+':'')+Number(v).toFixed(d)+'%';
+const cls = v => v>0?'up':(v<0?'down':'flat');
+const yi = v => (v===null||v===undefined)?'--':Number(v).toFixed(1);
+
+let state = {band:'全部', q:'', sort:'band', sel:null};
+
+function renderHeader(){
+  const m = DATA.meta, b = m.benchmark;
+  document.getElementById('tradeDate').textContent = m.tradeDate;
+  document.getElementById('genTime').textContent = m.generatedAt;
+  document.getElementById('winN').textContent = m.window + ' 个交易日';
+  document.getElementById('bench').innerHTML = [
+    ['万得全A 涨跌', pct(b.chg), cls(b.chg)],
+    ['全A成交额', yi(b.amt)+' 亿', ''],
+    ['全A缩量比', fmt(b.shrink,2), b.shrink<=0.4?'down':''],
+    ['全A区间涨幅', pct(b.retWindow), cls(b.retWindow)]
+  ].map(([k,v,c])=>`<div class="item"><div class="k">${k}</div><div class="v ${c} num">${v}</div></div>`).join('');
+  if(m.marketNote){const n=document.getElementById('marketNote');n.style.display='block';n.textContent='⚠ ' + m.marketNote;}
+}
+
+function renderKpis(){
+  const s = DATA.stats;
+  const items = [
+    ['参与评分','k-total',s.total,'个题材指数'],
+    ['已启动','k-start',s.started,'放量+涨≥2%'],
+    ['待确认','k-watch',s.watch,'缩量到位且抗跌'],
+    ['观察','k-observe',s.observe,'缩量尚不充分'],
+    ['退潮','k-fade',s.fade,'放量下跌/弱于基准'],
+    ['平均总分','k-total',fmt(s.avgScore,1),'满分 100']
+  ];
+  document.getElementById('kpis').innerHTML = items.map(([k,c,v,x])=>
+    `<div class="kpi ${c}"><div class="k">${k}</div><div class="v num">${v}</div><div class="x">${x}</div></div>`).join('');
+}
+
+function renderTabs(){
+  const all = DATA.indices;
+  const counts = {'全部':all.length,'已启动':0,'待确认':0,'观察':0,'退潮':0};
+  all.forEach(d=>counts[d.band]++);
+  document.getElementById('tabs').innerHTML = ['全部',...BANDS].map(b=>
+    `<button class="tab ${state.band===b?'on':''}" data-band="${b}">${b}<span class="n">${counts[b]}</span></button>`).join('');
+  document.querySelectorAll('.tab').forEach(el=>el.onclick=()=>{state.band=el.dataset.band;renderAll();});
+}
+
+function sortList(list){
+  const s = state.sort;
+  if (s === 'band') {
+    const order = {'已启动':0,'待确认':1,'观察':2,'退潮':3};
+    return [...list].sort((a,b)=> (order[a.band]-order[b.band]) || (b.score-a.score));
+  }
+  const key = {score:d=>d.score, shrink:d=>-d.shrinkScore, resilience:d=>-d.resilience,
+    ignition:d=>-d.ignition, amt:d=>-d.amt, chg:d=>-d.chg}[s];
+  return [...list].sort((a,b)=>key(a)-key(b));
+}
+
+function renderTable(){
+  const q = state.q.trim().toLowerCase();
+  let list = DATA.indices.filter(d=> (state.band==='全部'||d.band===state.band) &&
+    (!q || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q)));
+  list = sortList(list);
+  document.getElementById('tableSub').textContent = `${list.length} 个指数 · ${state.band==='全部'?'全部分档':state.band}`;
+  document.getElementById('empty').style.display = list.length? 'none':'block';
+  document.getElementById('tbody').innerHTML = list.map(d=>{
+    const sq = Math.max(0, Math.min(100, d.shrinkScore));
+    const barColor = d.shrinkScore>=65?'var(--up)':(d.shrinkScore>=50?'var(--gold)':'var(--gray)');
+    const trendColor = d.trend<0.95?'#4aa8ff':(d.trend>=1?'#7d8ea3':'#cbd8e6');
+    return `<tr data-code="${d.code}" class="${state.sel===d.code?'sel':''}">
+      <td><span class="nm">${d.name.replace('指数','')}</span><span class="code">${d.code}</span></td>
+      <td><span class="band ${BCLS[d.band]}">${d.band}</span></td>
+      <td class="score">${fmt(d.score,1)}</td>
+      <td class="${cls(d.chg)}">${pct(d.chg)}</td>
+      <td>${yi(d.amt)}</td>
+      <td>${yi(d.amtMax)}<span class="mini"> / ${d.peakDate.slice(5)}</span></td>
+      <td><div class="barcell"><span>${fmt(d.shrinkScore,0)}</span><span class="bar"><i style="width:${sq}%;background:${barColor}"></i></span></div></td>
+      <td style="color:${trendColor}">${fmt(d.trend,2)}${d.streak>=3?'<span class="mini"> ↓'+d.streak+'日</span>':''}</td>
+      <td class="${cls(d.resilience)}">${pct(d.resilience)}</td>
+      <td>${fmt(d.ignition,2)}</td>
+      <td class="${cls(d.mainNet)}">${d.mainNet===null?'--':(d.mainNet>0?'+':'')+fmt(d.mainNet,2)}</td>
+    </tr>`;
+  }).join('');
+  document.querySelectorAll('#tbody tr').forEach(tr=>{
+    tr.onclick=()=>openDrawer(tr.dataset.code);
+  });
+}
+
+function renderScatter(){
+  const W=520,H=340,pad={l:46,r:16,t:14,b:36};
+  // 只展示已启动与待确认
+  const list = DATA.indices.filter(d=>d.band==='已启动'||d.band==='待确认');
+  if(!list.length){ document.getElementById('scatter').innerHTML='<div style="padding:40px;text-align:center;color:#64778c">当前没有已启动 / 待确认的指数</div>'; return; }
+  // 用分位数定轴，避免个别极值把大多数点压成一条线
+  const quantile = (arr,q)=>{
+    const a=[...arr].filter(v=>Number.isFinite(v)).sort((x,y)=>x-y);
+    if(!a.length) return 0;
+    const i=(a.length-1)*q, lo=Math.floor(i), hi=Math.ceil(i);
+    return a[lo]+(a[hi]-a[lo])*(i-lo);
+  };
+  const ys = list.map(d=>d.resilience).filter(v=>Number.isFinite(v));
+  // 纵轴：贴住当前数据，仅留 2% 余量，避免底部大片空白
+  const yLo = ys.length>=30 ? quantile(ys,0.03) : Math.min(...ys);
+  const yHi = ys.length>=30 ? quantile(ys,0.97) : Math.max(...ys);
+  let yMin=Math.max(-40, Math.floor((yLo-2)/5)*5);
+  let yMax=Math.min(40, Math.ceil((yHi+2)/5)*5);
+  if (yMax-yMin < 10) { const mid=(yMin+yMax)/2; yMin=Math.max(-40,Math.floor((mid-5)/5)*5); yMax=Math.min(40,Math.ceil((mid+5)/5)*5); }
+  // 横轴同样按当前这批点自适应：点数少时用 10%–90% 分位，避免个别极值摊薄其他点
+  const xs = list.map(d=>d.shrinkScore).filter(v=>Number.isFinite(v));
+  const xLo = xs.length>=30 ? quantile(xs,0.03) : quantile(xs,0.10);
+  const xHi = xs.length>=30 ? quantile(xs,0.97) : quantile(xs,0.90);
+  let xMin = Math.max(0, Math.floor((xLo-3)/5)*5);
+  let xMax = Math.min(100, Math.ceil((xHi+3)/5)*5);
+  if (xMax-xMin < 15) { const mid=(xMin+xMax)/2; xMin=Math.max(0,Math.floor((mid-10)/5)*5); xMax=Math.min(100,Math.ceil((mid+10)/5)*5); }
+  const cx = v => Math.max(xMin, Math.min(v, xMax));
+  const cy = v => Math.max(yMin, Math.min(v, yMax));
+  const sx = v => pad.l + (cx(v)-xMin)/(xMax-xMin)*(W-pad.l-pad.r);
+  const sy = v => H-pad.b - (cy(v)-yMin)/(yMax-yMin)*(H-pad.t-pad.b);
+  // 气泡半径以 90 分位成交额为基准并封顶，避免单只巨量指数把其余气泡压扁
+  const amtRef = Math.max(1, quantile(list.map(d=>d.amt), 0.90));
+  let g = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+  // 参考线：缩量质量 50 / 65，抗跌 -5% / -15%（超出当前视野的不画）
+  [50,65].forEach(v=>{ if(v>xMin&&v<xMax) g+=`<line x1="${sx(v)}" y1="${pad.t}" x2="${sx(v)}" y2="${H-pad.b}" stroke="#26374a" stroke-dasharray="3 4"/>`; });
+  [-5,-15].forEach(v=>{ if(v>yMin&&v<yMax) g+=`<line x1="${pad.l}" y1="${sy(v)}" x2="${W-pad.r}" y2="${sy(v)}" stroke="#26374a" stroke-dasharray="3 4"/>`; });
+  // 轴刻度
+  const xStep = (xMax-xMin)<=30 ? 5 : ((xMax-xMin)<=60 ? 10 : 20);
+  for(let v=Math.ceil(xMin/xStep)*xStep; v<=xMax; v+=xStep){
+    if(v===50||v===65) continue;
+    g+=`<text x="${sx(v)}" y="${H-pad.b+14}" fill="#4d6076" font-size="10" text-anchor="middle">${v}</text>`;
+  }
+  [50,65].forEach(v=>{ if(v>xMin&&v<xMax) g+=`<text x="${sx(v)}" y="${H-pad.b+14}" fill="#4d6076" font-size="10" text-anchor="middle">${v}</text>`; });
+  if(-5>yMin&&-5<yMax) g+=`<text x="${pad.l-8}" y="${sy(-5)+3}" fill="#4d6076" font-size="10" text-anchor="end">-5%</text>`;
+  if(-15>yMin&&-15<yMax) g+=`<text x="${pad.l-8}" y="${sy(-15)+3}" fill="#4d6076" font-size="10" text-anchor="end">-15%</text>`;
+  // 轴
+  g+=`<line x1="${pad.l}" y1="${H-pad.b}" x2="${W-pad.r}" y2="${H-pad.b}" stroke="#31445a"/>`;
+  g+=`<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${H-pad.b}" stroke="#31445a"/>`;
+  g+=`<text x="${(W+pad.l)/2}" y="${H-6}" fill="#64778c" font-size="10" text-anchor="middle">缩量质量分（越右越缩量到位）</text>`;
+  g+=`<text x="12" y="${(H-pad.b+pad.t)/2}" fill="#64778c" font-size="10" text-anchor="middle" transform="rotate(-90 12 ${(H-pad.b+pad.t)/2})">抗跌度</text>`;
+  // 点
+  list.forEach(d=>{
+    const r = Math.min(2.5 + Math.sqrt(d.amt/amtRef)*7, 11);
+    const c = BCOLOR[d.band];
+    g+=`<circle cx="${sx(d.shrinkScore)}" cy="${sy(d.resilience)}" r="${r}"
+        fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="1.4"><title>${d.name} ${d.band} 质量${fmt(d.shrinkScore,0)} 抗跌${pct(d.resilience)} 总分${fmt(d.score,1)}</title></circle>`;
+  });
+  // 标签：待确认优先
+  const labeled = list.filter(d=>d.band==='待确认'||d.band==='已启动').slice(0,8);
+  labeled.forEach(d=>{
+    g+=`<text x="${sx(d.shrinkScore)+9}" y="${sy(d.resilience)-6}" fill="#c3d4e6" font-size="10">${d.name.replace('指数','')}</text>`;
+  });
+  if (list.some(d=>d.resilience>yMax||d.resilience<yMin||d.shrinkScore>xMax||d.shrinkScore<xMin)) {
+    g+=`<text x="${W-pad.r}" y="${pad.t+9}" fill="#4d6076" font-size="9" text-anchor="end">坐标轴已裁剪，贴边点为超范围值</text>`;
+  }
+  g+=`</svg>`;
+  document.getElementById('scatter').innerHTML = g;
+}
+
+function renderTrack(){
+  const list = DATA.indices.filter(d=>d.band==='待确认').sort((a,b)=>b.score-a.score);
+  const el = document.getElementById('trackList');
+  if(!list.length){el.innerHTML='<div class="empty" style="grid-column:1/-1">当前无「待确认」标的，等待缩量到位后重新扫描</div>';return;}
+  el.innerHTML = list.map(d=>`
+    <div class="titem">
+      <div class="h"><span class="n">${d.name.replace('指数','')} <span class="code">${d.code}</span></span><span class="sc num">缩量质量 ${fmt(d.shrinkScore,1)}</span></div>
+      <div class="line">量能水位 ${fmt(d.water*100,0)}%（峰值 ${yi(d.amtMax)} 亿 · ${d.peakDate}）· 5日/前5日 ${fmt(d.trend,2)} · 连缩 ${d.streak} 天</div>
+      <div class="line">抗跌度 ${pct(d.resilience)} · 距峰值回撤 ${pct(d.drawdown)} · 当日 ${pct(d.chg)} · 放量比 ${fmt(d.ignition,2)}</div>
+      <div class="cond">启动确认：成交额放大至 <b>${yi(d.launchAmt)} 亿</b> 且 当日涨幅 <b>≥ +2%</b>，且次一交易日量能不回落（2日均量/峰值 ≥ 0.55）</div>
+    </div>`).join('');
+}
+
+function sparkline(d){
+  const W=476,H=150,pad={l:8,r:8,t:10,b:20};
+  const s=d.series;
+  const maxAmt=Math.max(...s.map(x=>x.amt))||1, minAmt=0;
+  const minC=Math.min(0,...s.map(x=>x.chg)), maxC=Math.max(0,...s.map(x=>x.chg));
+  const bw=(W-pad.l-pad.r)/s.length;
+  let g=`<svg viewBox="0 0 ${W} ${H}">`;
+  s.forEach((x,i)=>{
+    const h=(x.amt-minAmt)/(maxAmt-minAmt)*(H-pad.t-pad.b-18);
+    const c=x.d===d.peakDate?'#e8b339':'#2f4a68';
+    g+=`<rect x="${pad.l+i*bw+1}" y="${H-pad.b-h}" width="${Math.max(1,bw-2)}" height="${h}" fill="${c}" rx="1"><title>${x.d} ${x.amt}亿</title></rect>`;
+  });
+  const px=i=>pad.l+i*bw+bw/2;
+  const py=v=>H-pad.b-18-((v-minC)/(maxC-minC||1))*(H-pad.t-pad.b-30);
+  const pts=s.map((x,i)=>`${px(i)},${py(x.chg)}`).join(' ');
+  g+=`<polyline points="${pts}" fill="none" stroke="#4aa8ff" stroke-width="1.2" opacity=".75"/>`;
+  g+=`<line x1="${pad.l}" y1="${py(0)}" x2="${W-pad.r}" y2="${py(0)}" stroke="#2b3c4e" stroke-dasharray="2 3"/>`;
+  g+=`<text x="${pad.l}" y="${H-5}" fill="#4d6076" font-size="9">${s[0].d}</text>`;
+  g+=`<text x="${W-pad.r}" y="${H-5}" fill="#4d6076" font-size="9" text-anchor="end">${s[s.length-1].d}</text>`;
+  g+=`<text x="${W-pad.r}" y="${pad.t+4}" fill="#4d6076" font-size="9" text-anchor="end">柱=成交额 线=涨跌幅</text>`;
+  g+=`</svg>`;
+  return g;
+}
+
+function openDrawer(code){
+  const d = DATA.indices.find(x=>x.code===code); if(!d) return;
+  state.sel = code;
+  document.querySelectorAll('#tbody tr').forEach(tr=>tr.classList.toggle('sel',tr.dataset.code===code));
+  document.getElementById('dName').textContent = d.name.replace('指数','') + ' · ' + d.band;
+  document.getElementById('dCode').textContent = d.code + '  ·  收盘 ' + fmt(d.close,2);
+  const cell=(k,v,c='')=>`<div class="cell"><div class="k">${k}</div><div class="v ${c} num">${v}</div></div>`;
+  const row=(f,v)=>`<div class="row"><span class="f">${f}</span><span class="num">${v}</span></div>`;
+  document.getElementById('dBody').innerHTML = `
+    <div class="dp">
+      ${cell('总分',fmt(d.score,1))}${cell('当日涨跌',pct(d.chg),cls(d.chg))}${cell('当日成交额',yi(d.amt)+' 亿')}
+      ${cell('缩量质量',fmt(d.shrinkScore,1))}${cell('抗跌度',pct(d.resilience),cls(d.resilience))}${cell('放量比',fmt(d.ignition,2))}
+    </div>
+    <div class="sec-t">近 ${d.series.length} 个交易日 成交额 / 涨跌幅</div>
+    ${sparkline(d)}
+    <div class="sec-t">计算明细</div>
+    <div class="calc">
+      ${row('窗口峰值成交额 Amt_max', yi(d.amtMax)+' 亿 ('+d.peakDate+')')}
+      ${row('最新成交额 Amt_now', yi(d.amt)+' 亿')}
+      ${row('近5日平均成交额', yi(d.amtAvg5)+' 亿')}
+      ${row('水位 近5日均额/Amt_max', fmt(d.water,3))}
+      ${row('趋势 近5日均额/前5日均额', fmt(d.trend,3))}
+      ${row('地量 近10日最低/Amt_max', fmt(d.low10,3))}
+      ${row('连续缩量天数', d.streak+' 天')}
+      ${row('近2日均量/Amt_max（启动确认）', fmt(d.launch2,3))}
+      ${row('区间涨幅 Ret_cum', pct(d.retCum)+'（基准 '+pct(d.retMkt)+'）')}
+      ${row('抗跌度 (1+Ret_cum)/(1+Ret_mkt)-1', pct(d.resilience))}
+      ${row('放量比 Ignition', fmt(d.ignition,3))}
+      ${row('距峰值回撤 Drawdown', pct(d.drawdown))}
+      ${row('窗口最大单日跌幅', pct(d.maxDayDrop))}
+      ${row('主力净流入（当日 / 5日）', (d.mainNet===null?'--':(d.mainNet>0?'+':'')+fmt(d.mainNet,2)+' 亿')+' / '+(d.mainNet5===null?'--':(d.mainNet5>0?'+':'')+fmt(d.mainNet5,2)+' 亿'))}
+      ${row('换手率', d.turn===null?'--':fmt(d.turn,2)+'%')}
+    </div>
+    <div class="sec-t">缩量质量分与三因子</div>
+    <div class="calc">
+      ${row('水位得分（质量分内 40%）', fmt(d.sWater,1))}
+      ${row('趋势得分（质量分内 35%）', fmt(d.sTrend,1))}
+      ${row('连续性得分（质量分内 25%）', fmt(d.sCont,1))}
+      ${row('缩量质量分', fmt(d.shrinkScore,1))}
+      ${row('抗跌度得分（总分内 35%）', fmt(d.sResil,1))}
+      ${row('启动强度得分（总分内 25%）', fmt(d.sIgn,1))}
+      ${row('总分 = 质量40% + 抗跌35% + 启动25%', fmt(d.score,1))}
+    </div>
+    ${d.note?`<div class="sec-t">备注</div><div class="calc">${d.note}</div>`:''}
+    ${d.band==='待确认'?`<div class="calc" style="border-color:#4b3d18;background:#221c0c;color:#ffd166">
+      启动确认条件：成交额 ≥ ${yi(d.launchAmt)} 亿 且 当日涨幅 ≥ +2%，且次一交易日量能不回落（2日均量/峰值 ≥ 0.55）</div>`:''}
+  `;
+  document.getElementById('drawer').classList.add('on');
+  document.getElementById('drawerBg').classList.add('on');
+}
+function closeDrawer(){
+  document.getElementById('drawer').classList.remove('on');
+  document.getElementById('drawerBg').classList.remove('on');
+  state.sel=null;
+  document.querySelectorAll('#tbody tr').forEach(tr=>tr.classList.remove('sel'));
+}
+
+function renderAll(){ renderTabs(); renderTable(); renderScatter(); renderTrack(); }
+
+document.getElementById('search').oninput = e=>{state.q=e.target.value;renderTable();};
+document.getElementById('sortSel').onchange = e=>{state.sort=e.target.value;renderTable();};
+document.getElementById('dClose').onclick = closeDrawer;
+document.getElementById('drawerBg').onclick = closeDrawer;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer();});
+
+renderHeader(); renderKpis(); renderAll();
+</script>
+
+<script>
+// ── 刷新按钮：由本地服务 refresh_server.ps1 触发重新取数 ──
+(function(){
+  const btn = document.getElementById('btnRefresh');
+  const btnText = document.getElementById('btnText');
+  const stateEl = document.getElementById('refreshState');
+  let timer = null, startTs = 0, busy = false;
+
+  function setState(t, isErr){
+    stateEl.textContent = t;
+    stateEl.classList.toggle('err', !!isErr);
+  }
+  function setBusy(on){
+    busy = on;
+    btn.disabled = on;
+    btn.classList.toggle('loading', on);
+    btnText.textContent = on ? '刷新中' : '刷新数据';
+  }
+  function elapsed(){ return Math.round((Date.now() - startTs) / 1000); }
+
+  async function api(path, opt){
+    const r = await fetch('/api/' + path, Object.assign({cache:'no-store'}, opt || {}));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  function stopTimer(){ if (timer) { clearInterval(timer); timer = null; } }
+
+  async function tick(){
+    let s;
+    try { s = await api('status'); }
+    catch(e){
+      stopTimer(); setBusy(false);
+      setState('本地服务已断开，请重新运行 启动看板.cmd', true);
+      return;
+    }
+    if (s.running){
+      const sec = (typeof s.elapsed === 'number') ? s.elapsed : elapsed();
+      setState('刷新中 ' + sec + 's · ' + (s.progress || '取数中'));
+      return;
+    }
+    stopTimer(); setBusy(false);
+    if (s.lastResult === 'ok'){
+      setState('刷新完成，正在重载…');
+      setTimeout(() => location.reload(), 700);
+    } else if (s.lastResult === 'error'){
+      setState('刷新失败：' + (s.error || '详见 data/refresh.log'), true);
+    }
+  }
+
+  async function start(){
+    if (busy) return;
+    setBusy(true); startTs = Date.now();
+    setState('正在启动刷新…');
+    try {
+      const r = await api('refresh', {method:'POST'});
+      if (!r.started && !r.running) throw new Error('启动失败');
+    } catch(e){
+      setBusy(false);
+      setState('无法启动刷新：本地服务未运行（' + e.message + '）', true);
+      return;
+    }
+    stopTimer();
+    timer = setInterval(tick, 3000);
+    tick();
+  }
+
+  btn.addEventListener('click', () => {
+    // 直接用 file:// 打开时没有本地服务，退化为重新载入页面
+    if (location.protocol === 'file:'){
+      setState('当前为本地文件模式，正在重新载入…');
+      location.reload();
+      return;
+    }
+    start();
+  });
+
+  // 打开页面时同步一次状态：服务在跑就接着显示进度
+  if (location.protocol !== 'file:'){
+    (async function init(){
+      try {
+        const s = await api('status');
+        if (s.running){
+          startTs = Date.now(); setBusy(true);
+          timer = setInterval(tick, 3000); tick();
+        } else if (s.meta && s.meta.generatedAt){
+          setState('上次刷新 ' + s.meta.generatedAt + ' · ' + (s.meta.total || 0) + ' 个指数');
+        } else {
+          setState('本地服务已连接');
+        }
+      } catch(e){
+        setState('本地服务未连接，数据为上次生成结果', true);
+      }
+    })();
+  } else {
+    setState('本地文件模式：按钮仅重新载入页面');
+  }
+})();
+</script>
+</body>
+</html>
