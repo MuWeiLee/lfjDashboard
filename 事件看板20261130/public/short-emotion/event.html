@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN" data-market="ev">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>事件看板 · 短线情绪</title>
+  <link rel="icon" href="/short-emotion/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/short-emotion/logo.svg">
+  <script>
+    // 与 /cn、/zt 共用外观设置：深浅色主题与红涨/绿涨配色（twsvp_* 键名）。
+    (function () {
+      var root = document.documentElement;
+      var get = function (key) { try { return localStorage.getItem(key); } catch (e) { return null; } };
+      var theme = get("twsvp_theme");
+      if (theme !== "light" && theme !== "dark") theme = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      root.dataset.theme = theme;
+      if (theme === "dark") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#151922");
+      if (get("twsvp_price_scheme") === "green_up") {
+        root.style.setProperty("--price-up", "#76BB40");
+        root.style.setProperty("--price-down", "#FF4015");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/short-emotion/twsvp.css?v=8">
+  <style>
+    /* ── 事件看板专属 ── */
+    .ev-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .ev-metric { min-width: 0; padding: 12px; background: var(--surface); border: 1px solid var(--border); }
+    .ev-metric > span { display: block; color: var(--muted); font-size: 12px; }
+    .ev-metric > strong {
+      display: block; margin: 6px 0 4px;
+      font-family: "Manrope", sans-serif; font-size: 20px; font-weight: 700; line-height: 1.2;
+    }
+    .ev-metric > small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+    /* 事件卡：进程轴为主视觉 */
+    .ev-list { display: grid; gap: 22px; }
+    .ev-group-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+    .ev-group-head h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: .2px; }
+    .ev-group-count {
+      display: inline-block; margin-left: 8px; padding: 1px 7px; border: 1px solid var(--ink);
+      color: var(--ink); font-family: "Manrope", sans-serif; font-size: 12px; font-weight: 700;
+      vertical-align: 2px;
+    }
+    .ev-group-head p { margin: 0; color: var(--muted); font-size: 12px; }
+    .ev-group-list { display: grid; gap: 12px; }
+    .ev-card {
+      padding: 14px; background: var(--surface); border: 1px solid var(--border);
+      border-left: 3px solid var(--ev-color, var(--border));
+    }
+    .ev-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .ev-card-title { min-width: 0; }
+    .ev-card-title h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
+    .ev-card-title .ev-sub { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .ev-type {
+      display: inline-block; margin-right: 6px; padding: 1px 6px;
+      border: 1px solid var(--ev-color, var(--border)); color: var(--ev-color, var(--muted));
+      font-size: 11px; font-weight: 600; vertical-align: 1px;
+    }
+    .ev-badges { flex: none; display: flex; align-items: center; gap: 6px; }
+    .ev-distance {
+      padding: 2px 7px; border: 1px solid var(--border); color: var(--muted);
+      font-family: "Manrope", sans-serif; font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .ev-phase-badge {
+      flex: none; padding: 3px 9px; border: 1px solid var(--ink);
+      font-size: 12px; font-weight: 600; white-space: nowrap;
+    }
+
+    /* 进程轴：四段横向，当前段实心 */
+    .ev-track { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 14px 0 10px; }
+    .ev-node { position: relative; padding-top: 16px; text-align: center; }
+    .ev-node::before {
+      content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 2px; background: var(--border);
+    }
+    .ev-node:first-child::before { left: 50%; }
+    .ev-node:last-child::before { right: 50%; }
+    .ev-node::after {
+      content: ""; position: absolute; top: 1px; left: 50%; transform: translateX(-50%);
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--surface); border: 2px solid var(--border);
+    }
+    .ev-node.done::before { background: var(--ink); }
+    .ev-node.done::after { background: var(--ink); border-color: var(--ink); }
+    .ev-node.current::before { background: var(--ink); }
+    .ev-node.current::after { background: var(--price-up); border-color: var(--price-up); box-shadow: 0 0 0 3px color-mix(in srgb, var(--price-up) 22%, transparent); }
+    .ev-node-label { font-size: 11px; color: var(--muted); line-height: 1.3; }
+    .ev-node.current .ev-node-label { color: var(--ink); font-weight: 600; }
+    .ev-node.done .ev-node-label { color: var(--ink); }
+
+    /* 指标行：行情 / 估值 / 阶段理由 */
+    .ev-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .ev-fact { padding: 8px 10px; background: var(--panel); }
+    .ev-fact > span { display: block; color: var(--muted); font-size: 11px; }
+    .ev-fact > b { display: block; margin-top: 3px; font-family: "Manrope", sans-serif; font-size: 15px; font-weight: 700; }
+    .ev-fact > small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+    .ev-fact .up { color: var(--price-up); }
+    .ev-fact .down { color: var(--price-down); }
+
+    /* 估值档位色 */
+    .ev-val-cheap { color: var(--price-up); }
+    .ev-val-fair { color: var(--ink); }
+    .ev-val-rich { color: var(--warn); }
+    .ev-val-bubble { color: var(--price-down); }
+    .ev-val-unknown { color: var(--muted); }
+
+    .ev-reason { margin-top: 10px; padding: 8px 10px; border-left: 2px solid var(--border); background: var(--panel); color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .ev-reason b { color: var(--ink); font-weight: 600; }
+
+    /* 详情区（三个入口直接展示在卡面上，默认常驻） */
+    .ev-detail { margin-top: 0; }
+    .ev-detail-title { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+    /* 三个入口与卡片同级，直接展示在卡面上 */
+    .ev-tabs { display: flex; gap: 8px; margin: 12px 0 0; }
+    .ev-tab {
+      padding: 5px 12px; border: 1px solid var(--border); background: var(--panel);
+      color: var(--muted); font-family: inherit; font-size: 12px; line-height: 1.5;
+      cursor: pointer;
+    }
+    .ev-tab:hover { border-color: var(--ink); color: var(--ink); }
+    .ev-tab.is-active { border-color: var(--ink); background: var(--ink); color: var(--surface); font-weight: 600; }
+    .ev-pane[hidden] { display: none; }
+    .ev-detail { padding-top: 12px; }
+
+    .ev-chain { display: grid; gap: 10px; }
+    .ev-link { padding: 10px 11px; background: var(--panel); }
+    .ev-link-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .ev-link-name { font-size: 13px; font-weight: 600; }
+    .ev-link-pct { flex: none; font-family: "Manrope", sans-serif; font-size: 12px; font-weight: 700; }
+    .ev-link-pct-empty { color: var(--muted); font-weight: 500; }
+
+    /* 温度计：0-100 进度条，衡量环节/变量走到哪一步 */
+    .ev-gauge { height: 5px; background: var(--border); overflow: hidden; }
+    .ev-gauge-fill { height: 100%; transition: width .3s ease; }
+    .ev-gauge-hot { background: var(--price-up); }
+    .ev-gauge-warm { background: var(--warn); }
+    .ev-gauge-cold { background: var(--muted); }
+    .ev-gauge-pending { background: var(--border); }
+    .ev-gauge-empty { background: repeating-linear-gradient(90deg, var(--border) 0 4px, transparent 4px 8px); }
+
+    .ev-chain-vars { display: grid; gap: 7px; margin-top: 8px; }
+    .ev-var { padding: 7px 9px; background: var(--surface); border: 1px solid var(--border); }
+    .ev-var-head { display: flex; align-items: baseline; gap: 7px; margin-bottom: 5px; }
+    .ev-var-name { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; }
+    .ev-var-status { flex: none; padding: 0 5px; border: 1px solid var(--border); color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .ev-status-hot { border-color: var(--price-up); color: var(--price-up); }
+    .ev-status-warm { border-color: var(--warn); color: var(--warn); }
+    .ev-status-cold { color: var(--muted); }
+    .ev-status-pending { color: var(--muted); }
+    .ev-var-pct { flex: none; font-family: "Manrope", sans-serif; font-size: 11px; font-weight: 700; }
+    .ev-var-pct-empty { color: var(--muted); font-weight: 500; }
+    .ev-var-what { margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .ev-var-dir { margin-top: 2px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+
+    /* 高相关个股 */
+    .ev-stocks { margin-bottom: 14px; }
+    .ev-stock-method { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+    .ev-stock-scroll { overflow-x: auto; }
+    .ev-stock-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .ev-stock-table th {
+      padding: 5px 6px; border-bottom: 1px solid var(--border); color: var(--muted);
+      font-size: 11px; font-weight: 500; text-align: left; white-space: nowrap;
+    }
+    .ev-stock-table td { padding: 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    .ev-stock-table td.num { font-family: "Manrope", sans-serif; text-align: right; }
+    .ev-stock-table .up { color: var(--price-up); }
+    .ev-stock-table .down { color: var(--price-down); }
+    .ev-stock-name { font-weight: 600; }
+    .ev-stock-code { display: block; margin-top: 1px; color: var(--muted); font-family: "Manrope", sans-serif; font-size: 10px; font-weight: 500; }
+    .ev-role { padding: 1px 5px; border: 1px solid var(--border); color: var(--muted); font-size: 10px; }
+    .ev-role-leader { border-color: var(--price-up); color: var(--price-up); }
+    .ev-role-core { border-color: var(--ink); color: var(--ink); }
+    .ev-role-elastic { border-color: var(--warn); color: var(--warn); }
+    .ev-stock-empty { padding: 10px; background: var(--panel); color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .ev-stock-note { margin-top: 5px; color: var(--warn); font-size: 11px; }
+    .ev-watch { margin-top: 12px; }
+    .ev-watch-list { display: grid; gap: 8px; margin-top: 6px; }
+    .ev-watch-item { display: flex; gap: 7px; font-size: 12px; line-height: 1.5; }
+    .ev-watch-item i { flex: none; color: var(--muted); font-style: normal; font-family: "Manrope", sans-serif; }
+    .ev-watch-body { flex: 1; min-width: 0; }
+    .ev-watch-name { font-weight: 600; }
+    .ev-watch-metric { margin-top: 2px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .ev-watch-current { margin-top: 2px; color: var(--warn); font-size: 11px; }
+
+    /* 新闻证据 */
+    .ev-news { margin-bottom: 12px; }
+    .ev-news-item {
+      padding: 7px 10px; margin-bottom: 6px; background: var(--panel);
+      border-left: 2px solid var(--ev-color, var(--border));
+      font-size: 12px; line-height: 1.6;
+    }
+
+    /* 候选事件（新闻自动发现） */
+    .ev-cands { display: grid; gap: 8px; }
+    .ev-cand { padding: 10px 12px; background: var(--panel); border: 1px dashed var(--border); }
+    .ev-cand-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ev-cand-head b { font-size: 13px; font-weight: 600; }
+    .ev-cand-heat {
+      flex: none; padding: 1px 7px; border: 1px solid var(--warn); color: var(--warn);
+      font-family: "Manrope", sans-serif; font-size: 11px; font-weight: 600;
+    }
+    .ev-cand-sentence { margin-top: 6px; font-size: 12px; line-height: 1.6; }
+    .ev-cand-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+    .ev-cand-why { color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .ev-register {
+      flex: none; padding: 3px 10px; border: 1px solid var(--ink); background: var(--ink); color: var(--surface);
+      font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .ev-register:hover:not(:disabled) { opacity: .85; }
+    .ev-register:disabled { border-color: var(--border); background: none; color: var(--muted); cursor: default; }
+
+    .ev-empty { padding: 22px 0; color: var(--muted); font-size: 13px; text-align: center; }
+    .ev-warn { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--warn); color: var(--warn); font-size: 12px; line-height: 1.55; }
+    :root[data-market="ev"] .market-tab[data-market="cn"] { background: var(--ink); color: var(--surface); }
+    @media (max-width: 520px) {
+      .ev-summary { grid-template-columns: repeat(2, 1fr); }
+      .ev-facts { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <nav class="nav">
+      <a class="nav-logo" href="/cn" aria-label="短线情绪"><img src="/short-emotion/logo.svg" alt="短线情绪"></a>
+      <div class="nav-title">短线情绪</div>
+      <div class="market-switch" role="tablist" aria-label="市场">
+        <a class="market-tab" data-market="cn" href="/cn">A股</a>
+        <a class="market-tab" data-market="tw" href="/tw">台股</a>
+      </div>
+    </nav>
+    <header class="tabs-wrap">
+      <div class="tabs" role="tablist" aria-label="页面分区">
+        <a class="tab-btn" href="/cn#overview">情绪总览</a>
+        <a class="tab-btn" href="/cn#breadth">市场广度</a>
+        <a class="tab-btn" href="/zt">涨停情绪</a>
+        <a class="tab-btn active" href="/ev" aria-current="page">事件看板</a>
+        <a class="tab-btn" href="/cn#flow">资金流向</a>
+        <a class="tab-btn" href="/cn#themes">题材雷达</a>
+      </div>
+    </header>
+
+    <main>
+      <div class="status-bar">
+        <span id="connection-dot" class="status-dot"></span>
+        <div class="status-copy"><b id="connection">读取快照中</b><small id="quote-time">等待快照时间</small></div>
+        <button id="refresh" class="pill-btn" type="button">刷新</button>
+      </div>
+
+      <section class="section">
+        <div class="ev-summary">
+          <article class="ev-metric"><span>跟踪事件</span><strong id="m-total">—</strong><small>日历 + 产业链</small></article>
+          <article class="ev-metric"><span>发酵扩散</span><strong id="m-spread">—</strong><small>资金正在扩散</small></article>
+          <article class="ev-metric"><span>催化落地</span><strong id="m-land">—</strong><small>事件已发生</small></article>
+          <article class="ev-metric"><span>兑现/证伪</span><strong id="m-verify">—</strong><small>趋势走弱</small></article>
+        </div>
+      </section>
+
+      <section class="section">
+        <article class="card">
+          <div class="card-head"><h2 class="card-title">事件进程</h2><span id="list-pill" class="pill">—</span></div>
+          <div id="events" class="ev-list"><div class="ev-empty">读取中…</div></div>
+        </article>
+      </section>
+
+      <div id="candidates-holder"></div>
+
+      <footer class="legal">
+        <p>仅用于研究与事件跟踪，不构成投资建议；事件源为日历排期 + 产业链定义，行情与估值取自 Wind，请以“快照时间”判断新鲜度。</p>
+      </footer>
+    </main>
+  </div>
+  <script src="/short-emotion/event.js?v=10"></script>
+</body>
+</html>
