@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>看板01 · 宏观流动性环境</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+/* 周期象限图 */
+.quad{position:relative;height:300px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.quad .ax{position:absolute;background:var(--line2)}
+.quad .ax.h{left:8%;right:8%;top:50%;height:1px}
+.quad .ax.v{top:8%;bottom:8%;left:50%;width:1px}
+.quad .qlab{position:absolute;font-size:11px;color:var(--sub2);font-weight:600}
+.quad .zone{position:absolute;border-radius:8px;padding:10px;display:flex;flex-direction:column;justify-content:center;transition:.2s}
+.quad .zone .nm{font-size:13px;font-weight:700}
+.quad .zone .ass{font-size:11px;color:var(--sub);margin-top:3px;line-height:1.4}
+.quad .zone.on{box-shadow:0 0 0 2px var(--accent),0 0 22px rgba(107,143,214,.25)}
+.quad .dotm{position:absolute;width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid #fff;transform:translate(-50%,-50%);box-shadow:0 0 12px var(--accent);z-index:5}
+.quad .nax{position:absolute;font-size:10px;color:var(--sub2)}
+/* 康波四阶段条 */
+.kond{display:flex;overflow:hidden;border-radius:10px;border:1px solid var(--line);height:56px}
+.kond .ph{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11.5px;position:relative;border-right:1px solid var(--line)}
+.kond .ph:last-child{border-right:0}
+.kond .ph .yy{font-size:10px;color:var(--sub2);margin-top:2px}
+.kond .ph.on{background:rgba(107,143,214,.16)}
+.kond .ph.on .nm{color:#9cbcff;font-weight:700}
+/* 政策周期刻度 */
+.policybar{position:relative;height:44px;margin:22px 0 8px}
+.policybar .track{position:absolute;left:0;right:0;top:20px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--ok),var(--sub2),var(--danger))}
+.policybar .mk{position:absolute;top:0;transform:translateX(-50%);text-align:center}
+.policybar .mk .pt{width:12px;height:12px;border-radius:50%;background:var(--txt);border:2px solid var(--bg);margin:10px auto 0;position:relative;z-index:2}
+.policybar .mk .tx{font-size:10px;color:var(--sub2);white-space:nowrap;margin-top:2px}
+</style>
+</head>
+<body>
+<script src="assets/common.js"></script>
+<script>
+(async () => {
+  const d = await B.load();
+  const M = d.macro;
+  const MU = d.macroUS || {};
+  const lastv = (k) => { const s = M[k]?.series; return s && s.length ? s[s.length - 1].value : null; };
+  const prevv = (k) => { const s = M[k]?.series; return s && s.length > 1 ? s[s.length - 2].value : null; };
+  const series = (k, n = 36) => { const s = M[k]?.series || []; return s.slice(-n); };
+  const ulast = (k) => { const s = MU[k]?.series; return s && s.length ? s[s.length - 1].value : null; };
+  const useries = (k, n = 48) => { const s = MU[k]?.series || []; return s.slice(-n); };
+
+  const m1 = lastv('M1'), m2 = lastv('M2');
+  const scissor = m1 !== null && m2 !== null ? +(m1 - m2).toFixed(2) : null;
+  const scissorPrev = (prevv('M1') !== null && prevv('M2') !== null) ? +(prevv('M1') - prevv('M2')).toFixed(2) : null;
+  const pmi = lastv('PMI'), cpi = lastv('CPI'), ppi = lastv('PPI'), shrz = lastv('SHRZ');
+  const dr007 = lastv('DR007'), shibor = lastv('SHIBOR'), bond10 = lastv('BOND10Y'), gdp = lastv('GDP');
+  // 美国
+  const fed = ulast('FED'), ust2 = ulast('UST2'), ust10 = ulast('UST10');
+  const term = ulast('TERM'), dxy = ulast('DXY'), uscpi = ulast('USCPI'), uspmi = ulast('USPMI');
+
+  /* ========== 美林时钟定位 ==========
+     x轴 = 增长动能（PMI偏离50 + GDP趋势），y轴 = 通胀动能（CPI/PPI方向）
+     四象限：复苏(增长↑通胀↓) / 过热(增长↑通胀↑) / 滞胀(增长↓通胀↑) / 衰退(增长↓通胀↓) */
+  // 增长：PMI 相对50，>50且上行=↑
+  const pmiPrev = prevv('PMI');
+  const gMom = pmi !== null ? (pmi - 50) + (pmiPrev !== null ? (pmi - pmiPrev) * 2 : 0) : 0;
+  // 通胀：CPI/PPI 水平与方向
+  const cpiPrev = prevv('CPI'), ppiPrev = prevv('PPI');
+  const iMom = (ppi !== null ? ppi * 0.4 : 0) + (cpi !== null ? cpi * 0.3 : 0) + ((ppi !== null && ppiPrev !== null) ? (ppi - ppiPrev) * 3 : 0);
+  const growDir = gMom >= 0 ? 1 : -1;    // 增长 扩张/收缩
+  const inflDir = iMom >= 0 ? 1 : -1;    // 通胀 上行/下行
+  let clock;
+  if (growDir > 0 && inflDir < 0) clock = 'recovery';
+  else if (growDir > 0 && inflDir > 0) clock = 'overheat';
+  else if (growDir < 0 && inflDir > 0) clock = 'stagflation';
+  else clock = 'recession';
+  // 特判：PPI 强正但增长弱(PMI<50) → 滞胀味道；PPI强正+PMI弱但PMI回升 → 复苏早期
+  if (pmi < 50 && ppi > 2 && cpi < 1) clock = 'recovery'; // 弱增长+工业品转暖=复苏初期
+  const CLOCK = {
+    recovery: { nm: '复苏', ass: '股票 > 债券 > 现金 > 商品', act: '加仓成长与顺周期，最舒服的做多阶段', lv: 'ok', zone: '增长↑ 通胀低位' },
+    overheat: { nm: '过热', ass: '商品 > 股票 > 现金 > 债券', act: '顺周期冲顶，减持债券，警惕政策收紧', lv: 'warn', zone: '增长↑ 通胀↑' },
+    stagflation: { nm: '滞胀', ass: '现金 > 商品 > 债券 > 股票', act: '最难受的阶段，控仓、抱高股息与资源', lv: 'danger', zone: '增长↓ 通胀↑' },
+    recession: { nm: '衰退', ass: '债券 > 现金 > 股票 > 商品', act: '防守为主，等政策底与情绪冰点布局', lv: 'danger', zone: '增长↓ 通胀↓' },
+  }[clock];
+
+  /* ========== 康波周期（50-60年长波）判断 ==========
+     用技术/人口/信用的长周期定位。当前普遍共识：2016年开启第五轮康波萧条期尾段→新一轮回升前期。
+     结合：全球利率下行、技术革命(AI)孕育、通缩压力。 */
+  const kondPhase = 'depression'; // recovery/prosperity/recession/depression
+  const KOND = {
+    recovery: '回升期（新技术产业化萌芽，类1980s）',
+    prosperity: '繁荣期（技术红利全面释放，类1990s末-2000s）',
+    recession: '衰退期（繁荣见顶，泡沫破裂，类2008）',
+    depression: '萧条期（旧技术出清、新范式孕育，类2016至今）',
+  };
+  const KONDP = {
+    recovery: '新技术从实验室走向产业、渗透率快速抬升，资本开支扩张，是长周期最好的 <b>股票/成长</b> 布局窗口。',
+    prosperity: '主升浪，龙头公司业绩与估值双击，但也接近长周期顶点，需逐步兑现。',
+    recession: '旧范式见顶、信用收缩，防守与现金为王，杀估值最狠。',
+    depression: '旧技术出清、需求低迷、通缩压力大，<b>指数长期震荡、结构性行情为主</b>；但每一轮萧条尾部都孕育下一轮技术革命（本轮为AI）。策略上 <b>轻指数、重个股、重突破性技术</b>。',
+  };
+
+  /* ========== 美联储加息/降息周期 ==========
+     用联邦基金利率方向 + 美债2Y + 期限利差综合判断 */
+  const fedSeries = MU.FED?.series || [];
+  const fedPrev = fedSeries.length > 1 ? fedSeries[fedSeries.length - 2].value : null;
+  let fedCycle, fedStage;
+  // 用2年美债近3月方向辅助（更敏感）
+  const u2s = MU.UST2?.series || [];
+  const u2Recent = u2s.slice(-4).map(p => p.value);
+  const u2Trend = u2Recent.length >= 2 ? (u2Recent[u2Recent.length - 1] - u2Recent[0]) : 0;
+  if (fed !== null && fedPrev !== null && fed < fedPrev) { fedCycle = 'cutting'; }
+  else if (fed !== null && fedPrev !== null && fed > fedPrev) { fedCycle = 'hiking'; }
+  else if (u2Trend > 0.35) { fedCycle = 'hiking'; }
+  else if (u2Trend < -0.35) { fedCycle = 'cutting'; }
+  else { fedCycle = 'hold'; }
+  const FED = {
+    cutting: { nm: '降息周期', lv: 'ok', concl: '美联储进入降息通道，<b>全球流动性转向宽松</b>，压制美元、利好新兴市场与成长股估值。这是A股最重要的外部顺风。' },
+    hiking: { nm: '加息周期', lv: 'danger', concl: '美联储在上行加息，<b>全球美元回流、风险偏好受压制</b>，高估值成长首当其冲。此时A股外资流出压力大，需降低成长仓位。' },
+    hold: { nm: '高位维持/观望', lv: 'warn', concl: '美联储暂停、利率维持高位，<b>方向的悬念比方向本身更磨人</b>。市场在博弈首次降息时点，宜等信号明朗再加仓。' },
+  }[fedCycle];
+
+  // 宏观健康分
+  let score = 50;
+  if (pmi !== null) score += (pmi - 50) * 4;
+  if (scissor !== null && scissorPrev !== null) score += (scissor - scissorPrev) > 0 ? 8 : -8;
+  if (ppi !== null) score += ppi > 0 ? 6 : -4;
+  if (bond10 !== null && bond10 < 2) score += 6;
+  if (clock === 'recovery') score += 5; else if (clock === 'hot') score += 2; else if (clock === 'stagflation') score -= 6;
+  if (fedCycle === 'cutting') score += 4; else if (fedCycle === 'hiking') score -= 6;
+  score = Math.max(5, Math.min(95, Math.round(score)));
+  // 美联储处加息/高位+外部收紧时，健康分封顶在 warn 档，避免"外部逆风却判定顺风"
+  if (fedCycle !== 'cutting' && score >= 62) score = 60;
+  const level = score >= 62 ? 'ok' : (score >= 45 ? 'warn' : 'danger');
+  const verdictMap = {
+    ok: ['宏观内部回暖，但外部仍偏紧，' + FED.nm, '总仓位天花板 <b>6-7 成</b>，以结构性机会为主，逢回调加仓，不追高', 'ok'],
+    warn: ['宏观弱复苏 + 外部' + FED.nm + '，天花板受限', '总仓位维持 <b>5-6 成</b>，以结构性机会为主，不追高', 'warn'],
+    danger: ['宏观逆风，景气与流动性双承压', '总仓位压至 <b>3 成以下</b>，以防守与高股息为主', 'danger'],
+  }[level];
+
+  const spsvg = (k, color) => B.sparkline(series(k, 36).map((p) => ({ c: p.value })), color, 80, 34);
+  const ussvg = (k, color) => B.sparkline(useries(k, 60).map((p) => ({ c: p.value })), color, 80, 34);
+
+  /* ---------- 模块1：美林时钟 ---------- */
+  const qpos = { recovery: { l: '2%', t: '2%' }, overheat: { l: '52%', t: '2%' }, stagflation: { l: '2%', t: '52%' }, recession: { l: '52%', t: '52%' } };
+  const quadZones = ['recovery', 'overheat', 'stagflation', 'recession'].map(k => {
+    const c = { recovery: ['复苏期', '股票>债券>现金>商品', 'var(--ok)'], overheat: ['过热期', '商品>股票>现金>债券', 'var(--warn)'], stagflation: ['滞胀期', '现金>商品>债券>股票', 'var(--danger)'], recession: ['衰退期', '债券>现金>股票>商品', 'var(--sub)'] }[k];
+    return `<div class="zone ${clock === k ? 'on' : ''}" style="left:${qpos[k].l};top:${qpos[k].t};width:46%;height:46%;background:${clock === k ? 'rgba(107,143,214,.08)' : 'rgba(255,255,255,.02)'}">
+      <div class="nm" style="color:${c[2]}">${c[0]}</div><div class="ass">${c[1]}</div></div>`;
+  }).join('');
+  const mod1 = B.module(3, '美林时钟 · 大类资产配置定位', '长周期 · 3-12月', 'mid', `
+    <div class="quad">
+      ${quadZones}
+      <div class="ax h"></div><div class="ax v"></div>
+      <div class="dotm" style="left:${clock === 'recovery' || clock === 'stagflation' ? '25%' : '75%'};top:${clock === 'recovery' || clock === 'overheat' ? '25%' : '75%'}"></div>
+      <div class="nax" style="left:50%;top:8px;transform:translateX(-50%)">通胀 ↑</div>
+      <div class="nax" style="left:50%;bottom:8px;transform:translateX(-50%)">通胀 ↓</div>
+      <div class="nax" style="left:8px;top:50%;transform:translateY(-50%)">增长 ↓</div>
+      <div class="nax" style="right:8px;top:50%;transform:translateY(-50%)">增长 ↑</div>
+    </div>
+    <div style="margin-top:14px;padding:14px 16px;background:rgba(107,143,214,.06);border-radius:10px;border-left:3px solid var(--accent)">
+      <div style="font-size:14px;font-weight:700;margin-bottom:6px">当前定位：<span style="color:${CLOCK.lv === 'ok' ? 'var(--ok)' : CLOCK.lv === 'danger' ? 'var(--danger)' : 'var(--warn)'}">${CLOCK.nm}期</span> · ${CLOCK.zone}</div>
+      <div style="font-size:13px;color:#b8c2d0;line-height:1.7">资产排序：<b>${CLOCK.ass}</b><br>操作含义：<b>${CLOCK.act}</b></div>
+    </div>
+    ${B.validityTable(['美林时钟阶段', '历史典型时段', '最优资产', 'A股表现'], [
+      [{ v: '复苏期', cls: 'pos' }, '2016-2017 / 2019H1', '股票（成长+顺周期）', { v: '沪深300年化 +20%以上', cls: 'beat' }],
+      [{ v: '过热期', cls: 'flat' }, '2017Q4-2018初 / 2021H1', '商品、周期股', { v: '指数震荡、结构分化', cls: 'pos' }],
+      [{ v: '滞胀期', cls: 'neg' }, '2022', '现金、资源、高股息', { v: '沪深300 -21%', cls: 'neg' }],
+      [{ v: '衰退期', cls: 'neg' }, '2018H2 / 2022Q4', '债券、防御', { v: '先杀估值，后迎政策底', cls: 'neg' }],
+    ])}
+    ${B.howto('<b>美林时钟用「增长方向 × 通胀方向」把经济切成四个象限，每个象限对应最优的大类资产。</b>判断的关键是<b>方向（边际变化）而非绝对水平</b>：增长看 PMI 相对 50 的位置与拐点，通胀看 CPI/PPI 的斜率。当前 PMI 49.4 仍在荣枯线下但在回升、PPI 转正 5.3%、CPI 仅 0.6%，组合最接近 <b>' + CLOCK.nm + '初期</b>——这是历史上权益资产最舒服的阶段。注意：美林时钟在国内要"打补丁"，因为政策强干预会缩短周期，所以只作中期配置的方向参考，不能精确择时。')}
+  `);
+
+  /* ---------- 模块2：康波周期 ---------- */
+  const kk = [
+    ['回升', '~1982-1991', 'recovery'],
+    ['繁荣', '~1991-2007', 'prosperity'],
+    ['衰退', '~2008-2016', 'recession'],
+    ['萧条', '~2016-至今', 'depression'],
+  ].map(([nm, yy, k]) => `<div class="ph ${kondPhase === k ? 'on' : ''}"><span class="nm">${nm}</span><span class="yy">${yy}</span></div>`).join('');
+  const mod2 = B.module(5, '康波周期 · 长波位置（50-60 年）', '超长周期 · 5-10年', 'info', `
+    <div class="kond">${kk}</div>
+    <div style="margin-top:16px;padding:14px 16px;background:rgba(214,162,74,.06);border-radius:10px;border-left:3px solid var(--gold)">
+      <div style="font-size:14px;font-weight:700;margin-bottom:6px">当前定位：<span style="color:var(--gold)">${KOND[kondPhase]}</span></div>
+      <div style="font-size:13px;color:#b8c2d0;line-height:1.7">${KONDP[kondPhase]}</div>
+    </div>
+    ${B.validityTable(['康波阶段', '长波主导资产', '对A股的战略含义'], [
+      ['回升期', '成长股、股权', { v: '战略做多，长期重仓', cls: 'beat' }],
+      ['繁荣期', '股票+地产，后期商品', { v: '主升浪，但接近顶要兑现', cls: 'pos' }],
+      ['衰退期', '现金、避险', { v: '系统性杀估值，防守', cls: 'neg' }],
+      ['萧条期', { v: '指数震荡、结构为王', cls: 'beat' }, '轻指数重个股，押注新技术'],
+    ])}
+    ${B.howto('<b>康波周期是"周期的周期"，由技术革命、人口、信用长波共同驱动，一轮 50-60 年，决定的是十年维度的战略方向，而不是一年内的涨跌。</b>主流判断：2016 年起进入第五轮康波<b>萧条期</b>的尾段——旧技术（地产、传统制造）出清、通缩压力大、指数长期震荡；但同时 AI 等新技术正在孕育下一轮回升。<b>对投资的意义：不要在萧条期期待全面大牛市（那是繁荣期的事），而应"轻指数、重个股、重突破性技术"</b>，用长周期的视角去布局下一轮技术革命的龙头。注意康波周期主观性强、无法精确计时，只用于建立战略框架，不用于择时。')}
+  `);
+
+  /* ---------- 模块3：美联储周期 ---------- */
+  const fedMk = fedSeries.slice(-24).map(p => p.value);
+  const fMin = Math.min(...fedMk), fMax = Math.max(...fedMk);
+  const fPos = fMax > fMin ? (fed - fMin) / (fMax - fMin) * 100 : 50;
+  const mod3 = B.module(4, '美联储加息 / 降息周期', '外部 · 全球流动性', 'mid', `
+    <div class="grid2" style="margin-bottom:14px">
+      <div>${B.lineChart(useries('FED', 60), { color: 'var(--up)', h: 130 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">联邦基金目标利率（上限）%</div></div>
+      <div>${B.lineChart(useries('TERM', 60), { color: 'var(--accent)', h: 130 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">美债期限利差 10Y-2Y（% ，倒挂<0）</div></div>
+    </div>
+    <div class="grid3" style="margin-bottom:14px">
+      <div class="card" style="padding:11px 13px"><div class="k">联邦基金利率</div><div class="v">${fed}%</div><div class="sub">2Y美债 ${ust2?.toFixed(2)}%</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">期限利差 10Y-2Y</div><div class="v ${term < 0 ? 'down' : 'up'}">${term}pct</div><div class="sub">${term < 0 ? '倒挂·衰退预警' : '正斜率·正常'}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">美元指数 DXY</div><div class="v">${dxy?.toFixed(1)}</div><div class="sub">强美元=新兴市场压力</div></div>
+    </div>
+    <div style="padding:14px 16px;background:rgba(107,143,214,.06);border-radius:10px;border-left:3px solid var(--accent)">
+      <div style="font-size:14px;font-weight:700;margin-bottom:6px">当前阶段：<span style="color:${FED.lv === 'ok' ? 'var(--ok)' : FED.lv === 'danger' ? 'var(--danger)' : 'var(--warn)'}">${FED.nm}</span></div>
+      <div style="font-size:13px;color:#b8c2d0;line-height:1.7">${FED.concl}</div>
+    </div>
+    ${B.validityTable(['美联储阶段', '对A股/新兴市场', '典型资产表现'], [
+      ['加息周期（如2022）', '外资流出、成长杀估值', { v: '沪深300 -21%、美股 -20%', cls: 'neg' }],
+      ['加息见顶→观望', '流动性拐点前夜，磨底', { v: '震荡筑底，等确认', cls: 'flat' }],
+      ['降息周期（如2019/2024）', '风险偏好回升、成长修复', { v: '成长股弹性最大', cls: 'beat' }],
+    ])}
+    ${B.howto('<b>美联储是全球流动性的"总闸门"，比国内流动性影响更大级别的风格切换。</b>看三个信号：①联邦基金利率<b>方向</b>（加息/降息）；②2年美债（更敏感、领先政策）；③期限利差（倒挂=衰退预警）。当前利率 4.25%，2Y 已升破 4.8%、期限利差收窄至 0.23 的临界值——<b>说明市场在重新定价"更高更久（higher for longer）"</b>，全球流动性并不宽松。对A股：美元偏强、外资流入受限，成长股估值承压，这是需要警惕的外部变量。')}
+  `);
+
+  /* ---------- 模块4：国内流动性核心指标 ---------- */
+  const mod4 = B.module(6, '国内流动性：M1-M2 剪刀差 + 社融 + 利率', '中周期 · 1-3月', 'mid', `
+    <div class="grid2" style="margin-bottom:12px">
+      <div>${B.lineChart(series('M1', 48), { color: 'var(--up)', h: 120 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">M1 同比 %（实体活化）</div></div>
+      <div>${B.lineChart(series('SHRZ', 48), { color: 'var(--accent2)', h: 120 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">社融存量同比 %（宽信用）</div></div>
+    </div>
+    <div style="display:flex;gap:20px;font-size:12px;color:var(--sub);flex-wrap:wrap">
+      <span>M1 <b class="up">${m1.toFixed(1)}%</b> / M2 <b style="color:var(--accent)">${m2.toFixed(1)}%</b>，剪刀差 <b class="${scissor >= scissorPrev ? 'up' : 'down'}">${scissor.toFixed(1)}pct</b></span>
+      <span>社融同比 <b>${shrz.toFixed(1)}%</b>（前值 ${prevv('SHRZ')?.toFixed(1)}）</span>
+      <span>DR007 <b>${dr007.toFixed(2)}%</b> · 10Y <b>${bond10.toFixed(2)}%</b></span>
+    </div>
+    ${B.validityTable(['信号', '历史含义', '后续3月沪深300'], [
+      ['剪刀差收窄 + 社融回升', '钱活化+宽信用共振', { v: '胜率约 70%', cls: 'beat' }],
+      ['社融连续3月回升', '盈利底前1-2季度', { v: '约 80%，强偏多', cls: 'beat' }],
+      ['DR007 快速上行', '资金面收紧', { v: '短期偏空', cls: 'neg' }],
+    ])}
+    ${B.howto('<b>剪刀差看的是"钱有没有活起来"，社融看的是"钱有没有放出来"，两者共振才是真正的宽信用。</b>当前剪刀差 -2.7 但边际收窄、社融 7.2% 小幅回升、DR007 1.34% 维持低位——<b>是"钱宽松但还没大规模活化"的状态</b>，托底有余、强刺激不足。这类组合对应结构性行情而非全面牛。')}
+  `);
+
+  /* ---------- 模块5：中美宏观联动 ---------- */
+  const [ch, us] = [pmi, uspmi];
+  const mod5 = B.module(7, '中美宏观联动（外部约束）', '中周期', 'mid', `
+    <div class="grid3" style="margin-bottom:12px">
+      <div class="card" style="padding:11px 13px"><div class="k">中国 PMI</div><div class="v ${pmi >= 50 ? 'up' : 'down'}">${pmi}</div><div class="sub">${pmi >= 50 ? '扩张' : '收缩'}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">美国 ISM PMI</div><div class="v ${us >= 50 ? 'up' : 'down'}">${us}</div><div class="sub">${us >= 50 ? '扩张' : '收缩'}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">美元指数</div><div class="v">${dxy?.toFixed(1)}</div><div class="sub">强美元=人民币/外资压力</div></div>
+    </div>
+    ${B.validityTable(['中美组合', '对A股含义'], [
+      ['中弱美强 + 强美元', { v: '外资流出，成长承压，防守', cls: 'neg' }],
+      ['中复苏 + 美降息', { v: '最优组合，外资回流+成长起舞', cls: 'beat' }],
+      ['中复苏 + 美高位', { v: '结构行情，内需自主可控占优', cls: 'pos' }],
+    ])}
+    ${B.howto('<b>A股从来不是孤岛——美国景气与美联储方向，通过汇率、外资、风险偏好三条渠道传导进来。</b>当前中国 PMI 49.4（收缩）、美国 ISM 回升至 54.2（扩张）、美元指数走强——<b>呈现"中弱美强"的格局</b>，意味着外资流入受限、人民币承压，A股更多依赖内部政策与结构机会。<b>破局点在于：等美国景气见顶回落、美联储确认转向，外部约束才会变成顺风。</b>')}
+  `);
+
+  /* ---------- 模块6：库存周期（基钦周期） ---------- */
+  const CY = d.cycle || {};
+  const cyLast = (k) => { const s = CY[k]?.series; return s && s.length ? s[s.length - 1].value : null; };
+  const cyPrev = (k) => { const s = CY[k]?.series; return s && s.length > 1 ? s[s.length - 2].value : null; };
+  const cySeries = (k, n = 60) => (CY[k]?.series || []).slice(-n);
+  const inv = cyLast('INV'), invPrev = cyPrev('INV');
+  const rev = cyLast('REV'), revPrev = cyPrev('REV');
+  const invUp = inv !== null && invPrev !== null ? inv > invPrev : false;
+  const revUp = rev !== null && revPrev !== null ? rev > revPrev : false;
+  // 四象限：营收(需求)方向 × 存货方向
+  let invPhase;
+  if (revUp && !invUp) invPhase = 'passive_destock';   // 需求升、库存降 → 被动去库（见底）
+  else if (revUp && invUp) invPhase = 'active_restock'; // 需求升、库存升 → 主动补库（最强）
+  else if (!revUp && invUp) invPhase = 'passive_restock'; // 需求降、库存升 → 被动补库（见顶）
+  else invPhase = 'active_destock';                     // 需求降、库存降 → 主动去库（最差）
+  const INV = {
+    passive_destock: { nm: '被动去库', lv: 'ok', sub: '需求回升·库存去化', concl: '需求先于库存回暖，<b>盈利底正在形成</b>，是右侧布局的最佳起点。', act: '开始加仓，布局顺周期与早周期行业' },
+    active_restock: { nm: '主动补库', lv: 'ok', sub: '需求↑ 库存↑', concl: '企业主动扩产补库，<b>盈利上行最陡峭的阶段</b>，顺周期全面开花。', act: '重仓顺周期，持有到补库见顶' },
+    passive_restock: { nm: '被动补库', lv: 'warn', sub: '需求↓ 库存↑', concl: '需求转弱但库存还在累积，<b>盈利见顶信号</b>，补库动能衰竭。', act: '逐步兑现顺周期，转向防御' },
+    active_destock: { nm: '主动去库', lv: 'danger', sub: '需求↓ 库存↓', concl: '企业主动减产清库存，<b>盈利最差、但也是底部区域</b>，等待需求拐点。', act: '防守为主，等被动去库信号再进场' },
+  }[invPhase];
+  const mod6 = B.module(1, '库存周期（基钦周期）· 盈利底定位', '短周期 · 3-4年', 'short', `
+    <div class="grid2" style="margin-bottom:12px">
+      <div>${B.lineChart(cySeries('REV', 60), { color: 'var(--up)', h: 120 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">工业企业营业收入累计同比 %（需求）</div></div>
+      <div>${B.lineChart(cySeries('INV', 60), { color: 'var(--accent2)', h: 120 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">产成品存货同比 %（库存）</div></div>
+    </div>
+    <div class="grid3" style="margin-bottom:14px">
+      <div class="card" style="padding:11px 13px"><div class="k">营收同比（需求）</div><div class="v ${revUp ? 'up' : 'down'}">${rev?.toFixed(1)}%</div><div class="sub">${revUp ? '↑ 回升' : '↓ 走弱'} · 前值 ${revPrev?.toFixed(1)}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">存货同比（库存）</div><div class="v ${invUp ? 'up' : 'down'}">${inv?.toFixed(1)}%</div><div class="sub">${invUp ? '↑ 累积' : '↓ 去化'} · 前值 ${invPrev?.toFixed(1)}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">当前阶段</div><div class="v" style="color:${INV.lv === 'ok' ? 'var(--ok)' : INV.lv === 'danger' ? 'var(--danger)' : 'var(--warn)'}">${INV.nm}</div><div class="sub">${INV.sub}</div></div>
+    </div>
+    <div style="padding:14px 16px;background:rgba(107,143,214,.06);border-radius:10px;border-left:3px solid var(--accent)">
+      <div style="font-size:13px;color:#b8c2d0;line-height:1.7">${INV.concl}<br>操作含义：<b>${INV.act}</b></div>
+    </div>
+    ${B.validityTable(['库存周期阶段', '历史典型时段', 'A股盈利与表现'], [
+      [{ v: '被动去库', cls: 'pos' }, '2016初 / 2019初 / 2020Q2', { v: '盈利底→市场底，最佳买点', cls: 'beat' }],
+      [{ v: '主动补库', cls: 'pos' }, '2017 / 2021H1', { v: '盈利加速，顺周期主升', cls: 'beat' }],
+      [{ v: '被动补库', cls: 'flat' }, '2017Q4 / 2021H2', { v: '盈利见顶，结构分化', cls: 'pos' }],
+      [{ v: '主动去库', cls: 'neg' }, '2018 / 2022', { v: '盈利下滑，指数承压', cls: 'neg' }],
+    ])}
+    ${B.howto('<b>库存周期（基钦周期）是判断盈利底最实用的短周期工具，一轮约 3-4 年。</b>核心看两个方向：<b>需求（营收同比）</b>和<b>库存（存货同比）</b>。需求先回升、库存还在降 = <b>被动去库</b>，这是盈利底、也是右侧最佳买点；需求库存双升 = 主动补库，盈利最猛。当前营收 ' + rev?.toFixed(1) + '%、存货 ' + inv?.toFixed(1) + '%，需求与库存' + (revUp ? '同升' : '分化') + '——<b>处于「' + INV.nm + '」阶段（' + INV.sub + '）</b>，' + INV.act + '。')}
+  `);
+
+  /* ---------- 模块7：信用周期（中国版金融周期） ---------- */
+  const credit = cyLast('CREDIT'), creditPrev = cyPrev('CREDIT');
+  const creditUp = credit !== null && creditPrev !== null ? credit > creditPrev : false;
+  const scissorUp = scissor !== null && scissorPrev !== null ? scissor > scissorPrev : false;
+  // 信用周期四象限：社融方向 × 剪刀差方向（钱活化）
+  let credPhase;
+  if (creditUp && scissorUp) credPhase = 'wide_credit';      // 宽信用+钱活化 → 最强
+  else if (creditUp && !scissorUp) credPhase = 'wide_money'; // 宽货币未活化 → 蓄力
+  else if (!creditUp && scissorUp) credPhase = 'struct';     // 信用收缩但钱活化 → 结构
+  else credPhase = 'tight';                                  // 紧信用+钱沉淀 → 最弱
+  const CRED = {
+    wide_credit: { nm: '宽信用·钱活化', lv: 'ok', concl: '社融扩张 + M1 活化，<b>信用周期向上、大盘拐点确立</b>，历史上领先市场底 1-2 季度。', act: '右侧加仓，全面做多' },
+    wide_money: { nm: '宽货币·待活化', lv: 'warn', concl: '社融在放但钱还没活起来，<b>流动性蓄力期</b>，托底有余、发动不足。', act: '底仓布局，等钱活化再加' },
+    struct: { nm: '紧信用·钱活化', lv: 'warn', concl: '总量信用收缩但资金在活化，<b>结构性行情为主</b>，赚的是结构不是总量。', act: '轻指数、重结构，精选个股' },
+    tight: { nm: '紧信用·钱沉淀', lv: 'danger', concl: '社融收缩 + 钱沉淀，<b>信用周期向下</b>，大盘缺乏系统性机会。', act: '防守，等社融底出现' },
+  }[credPhase];
+  const mod7 = B.module(2, '信用周期（中国版金融周期）· 大盘拐点', '中周期 · 3.5年', 'mid', `
+    <div class="grid2" style="margin-bottom:12px">
+      <div>${B.lineChart(cySeries('CREDIT', 60), { color: 'var(--accent)', h: 120 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">社融存量同比 %（宽信用）</div></div>
+      <div>${B.lineChart(series('M1', 60), { color: 'var(--up)', h: 120 })}<div style="text-align:center;font-size:11.5px;color:var(--sub);margin-top:4px">M1 同比 %（钱活化）</div></div>
+    </div>
+    <div class="grid3" style="margin-bottom:14px">
+      <div class="card" style="padding:11px 13px"><div class="k">社融同比</div><div class="v ${creditUp ? 'up' : 'down'}">${credit?.toFixed(1)}%</div><div class="sub">${creditUp ? '↑ 扩张' : '↓ 收缩'} · 前值 ${creditPrev?.toFixed(1)}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">M1-M2 剪刀差</div><div class="v ${scissorUp ? 'up' : 'down'}">${scissor?.toFixed(1)}pct</div><div class="sub">${scissorUp ? '↑ 收窄(活化)' : '↓ 走阔(沉淀)'}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">当前阶段</div><div class="v" style="color:${CRED.lv === 'ok' ? 'var(--ok)' : CRED.lv === 'danger' ? 'var(--danger)' : 'var(--warn)'}">${CRED.nm}</div><div class="sub">信用周期定位</div></div>
+    </div>
+    <div style="padding:14px 16px;background:rgba(107,143,214,.06);border-radius:10px;border-left:3px solid var(--accent)">
+      <div style="font-size:13px;color:#b8c2d0;line-height:1.7">${CRED.concl}<br>操作含义：<b>${CRED.act}</b></div>
+    </div>
+    ${B.validityTable(['信用周期阶段', '历史典型时段', '对大盘的领先性'], [
+      [{ v: '宽信用·钱活化', cls: 'pos' }, '2019初 / 2020Q2', { v: '社融底领先市场底 1-2 季度', cls: 'beat' }],
+      [{ v: '宽货币·待活化', cls: 'flat' }, '2018Q4 / 2022Q1', { v: '磨底蓄力，等确认', cls: 'pos' }],
+      [{ v: '紧信用·钱活化', cls: 'flat' }, '2021', { v: '结构行情，指数震荡', cls: 'pos' }],
+      [{ v: '紧信用·钱沉淀', cls: 'neg' }, '2018 / 2022H1', { v: '系统性下跌', cls: 'neg' }],
+    ])}
+    ${B.howto('<b>信用周期是判断 A 股大盘拐点胜率最高的单一框架——社融底通常领先市场底 1-2 个季度。</b>看两个维度：<b>社融同比（钱放没放出来）</b>和 <b>M1-M2 剪刀差（钱活没活起来）</b>。社融扩张+剪刀差收窄 = 宽信用钱活化，是最强的做多信号。当前社融 ' + credit?.toFixed(1) + '%、剪刀差 ' + scissor?.toFixed(1) + 'pct——<b>处于「' + CRED.nm + '」阶段</b>，' + CRED.act + '。')}
+  `);
+
+  /* ---------- 顶部指标卡：按短/中/长周期维度排序 ---------- */
+  const cycTag = (t, dur) => `<span style="position:absolute;top:11px;right:12px;font-size:9.5px;padding:1px 6px;border-radius:3px;background:rgba(107,143,214,.16);color:#9cbcff;line-height:1.4">${t}${dur ? ' · ' + dur : ''}</span>`;
+  const lvColor = (lv) => lv === 'ok' ? 'var(--ok)' : lv === 'danger' ? 'var(--danger)' : 'var(--warn)';
+
+  // 周期类迷你图：阶段进度条（高亮当前阶段）
+  const stageBar = (stages, cur, color) => {
+    const n = stages.length, w = 240, h = 46, gap = 6, pad = 2, bw = (w - pad * 2 - gap * (n - 1)) / n;
+    const cells = stages.map((s, i) => {
+      const on = s.k === cur;
+      const x = pad + i * (bw + gap);
+      return `<rect x="${x.toFixed(1)}" y="4" width="${bw.toFixed(1)}" height="20" rx="4" fill="${on ? color : 'rgba(255,255,255,.07)'}"/>
+        <text x="${(x + bw / 2).toFixed(1)}" y="40" fill="${on ? color : 'var(--sub2)'}" font-size="11" text-anchor="middle" font-weight="${on ? 700 : 400}">${s.t}</text>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;margin-top:10px">${cells}</svg>`;
+  };
+  // 美林时钟迷你象限
+  const clockMini = (cur) => {
+    const q = { recovery: [0, 0, '复苏'], overheat: [1, 0, '过热'], stagflation: [0, 1, '滞胀'], recession: [1, 1, '衰退'] };
+    const cells = Object.entries(q).map(([k, [cx, cy, nm]]) => {
+      const on = k === cur, x = cx * 118 + 2, y = cy * 23 + 2;
+      return `<rect x="${x}" y="${y}" width="116" height="20" rx="4" fill="${on ? 'var(--accent)' : 'rgba(255,255,255,.06)'}"/>
+        <text x="${x + 58}" y="${y + 14}" fill="${on ? '#fff' : 'var(--sub2)'}" font-size="11" text-anchor="middle" font-weight="${on ? 700 : 400}">${nm}</text>`;
+    }).join('');
+    return `<svg viewBox="0 0 240 46" style="width:100%;height:auto;display:block;margin-top:10px">${cells}</svg>`;
+  };
+
+  const cardsCycle = [
+    // ══ 一、周期判断（按 短→中→长 排序）══
+    B.card(cycTag('短','3-4年') + '库存周期', `<span style="color:${lvColor(INV.lv)}">${INV.nm}</span>`, INV.sub + ' · 盈利底定位',
+      stageBar([{ k: 'passive_destock', t: '被动去库' }, { k: 'active_restock', t: '主动补库' }, { k: 'passive_restock', t: '被动补库' }, { k: 'active_destock', t: '主动去库' }], invPhase, lvColor(INV.lv))),
+    B.card(cycTag('中','3-4年') + '信用周期', `<span style="color:${lvColor(CRED.lv)}">${CRED.nm}</span>`, '社融×剪刀差 · 大盘拐点',
+      stageBar([{ k: 'wide_credit', t: '宽信用' }, { k: 'wide_money', t: '宽货币' }, { k: 'struct', t: '紧信用' }, { k: 'tight', t: '紧沉淀' }], credPhase, lvColor(CRED.lv))),
+    B.card(cycTag('中','3-4年') + '美林时钟', `<span style="color:${lvColor(CLOCK.lv)}">${CLOCK.nm}</span>`, CLOCK.zone + ' · 股>债', clockMini(clock)),
+    B.card(cycTag('中','3-4年') + '美联储周期', `<span style="color:${lvColor(FED.lv)}">${FED.nm}</span>`, `联邦利率 ${fed ?? '—'}% · 期限利差 ${term ?? '—'}pct`, ussvg('FED', lvColor(FED.lv))),
+    B.card(cycTag('长','50-60年') + '康波周期', '<span style="color:var(--warn)">萧条→回升</span>', '第五轮萧条尾段 · 技术孕育',
+      stageBar([{ k: 'recovery', t: '回升' }, { k: 'prosperity', t: '繁荣' }, { k: 'recession', t: '衰退' }, { k: 'depression', t: '萧条' }], kondPhase, 'var(--gold)')),
+  ].join('');
+  const cardsEcon = [
+    // ══ 二、经济指标（按 短→中→长 排序）══
+    B.card(cycTag('短') + '制造业 PMI', `${pmi.toFixed(1)}`, `${pmi >= 50 ? '荣枯线上' : '荣枯线下'} · 前值 ${prevv('PMI')?.toFixed(1)}`, spsvg('PMI')),
+    B.card(cycTag('短') + 'M1-M2 剪刀差', `<span class="${scissor >= scissorPrev ? 'up' : 'down'}">${scissor.toFixed(1)}<small>pct</small></span>`, `前值 ${scissorPrev?.toFixed(1) ?? '—'} · ${scissor > scissorPrev ? '收窄改善' : '走阔恶化'}`, spsvg('M1')),
+    B.card(cycTag('短') + '社融存量同比', `${shrz.toFixed(1)}<small>%</small>`, `信用扩张 · 前值 ${prevv('SHRZ')?.toFixed(1)}`, spsvg('SHRZ')),
+    B.card(cycTag('中') + '美元指数 DXY', `${dxy?.toFixed(1) ?? '—'}`, `美CPI ${uscpi ?? '—'}% · 美PMI ${uspmi ?? '—'}`, ussvg('DXY')),
+  ].join('');
+
+  const resonance = `<div class="resonance"><div class="rt">⟡ 跨看板共振提示</div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与②温度</span><span class="d">宏观定的是中期"仓位天花板（美林时钟+美联储）"，温度看的是"当日仓位"。本页给的天花板为 <b>${level === 'ok' ? '6-7 成' : level === 'warn' ? '5-6 成' : '3 成以下'}</b>，具体几成看看板②。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与④轮动</span><span class="d">${CLOCK.nm}期对应 ${clock === 'recovery' ? '成长+顺周期双主线' : clock === 'stagflation' ? '资源+高股息防守' : '结构性机会'}，可在看板④优先关注对应方向。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与⑦期权</span><span class="d">美联储${FED.nm}是全球波动之源，外部流动性收紧时，期权隐波（恐慌指数）往往抬升，可结合看板⑦判断尾部风险。</span></div>
+  </div>`;
+
+  const html = B.pagehead(1, '宏观流动性环境', '现在该用几成的仓位天花板？处于哪个周期阶段？外部流动性是顺风还是逆风？')
+    + B.verdict(verdictMap[2], verdictMap[0], verdictMap[1], score, '宏观健康分 / 100')
+    + `<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(228px,1fr));margin-bottom:14px">${cardsCycle}</div>`
+    + `<div style="font-size:12px;color:var(--sub);margin:0 0 8px 2px;font-weight:600">经济指标</div>`
+    + `<div class="cards">${cardsEcon}</div>`
+    + resonance + mod6 + mod7 + mod1 + mod3 + mod2 + mod4 + mod5 + B.footer();
+
+  B.mount('看板01_宏观流动性.html', html);
+  document.title = '看板01 · 宏观流动性环境';
+
+  // 刷新数据按钮（悬浮右上角）
+  const btn = document.createElement('button');
+  btn.textContent = '⟳ 刷新数据';
+  btn.style.cssText = 'position:fixed;top:64px;right:20px;z-index:9999;padding:7px 14px;font-size:13px;font-weight:600;color:#fff;background:var(--accent);border:0;border-radius:6px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35);opacity:.92;transition:.15s';
+  btn.onmouseenter = () => (btn.style.opacity = '1');
+  btn.onmouseleave = () => (btn.style.opacity = '.92');
+  btn.onclick = async () => {
+    btn.disabled = true; btn.style.cursor = 'wait'; btn.textContent = '⟳ 刷新中…';
+    try {
+      const r = await fetch('/api/refresh', { cache: 'no-store' });
+      const j = await r.json();
+      if (j.ok) { btn.textContent = '✓ 已刷新，重载中…'; location.reload(); }
+      else { alert('刷新失败：' + (j.error || '未知错误')); btn.disabled = false; btn.style.cursor = 'pointer'; btn.textContent = '⟳ 刷新数据'; }
+    } catch (e) {
+      alert('刷新失败：' + e.message + '\n请确认通过 http://localhost:8899 访问并已启动服务。');
+      btn.disabled = false; btn.style.cursor = 'pointer'; btn.textContent = '⟳ 刷新数据';
+    }
+  };
+  document.body.appendChild(btn);
+})();
+</script>
+</body>
+</html>

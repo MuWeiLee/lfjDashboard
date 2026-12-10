@@ -1,0 +1,127 @@
+/* 共享看板样式 v2 —— 干净简洁 · 低饱和 */
+:root{
+  --bg:#0f1115; --panel:#161a21; --panel2:#12161c; --line:#232a34; --line2:#2c3542;
+  --txt:#e6e9ef; --sub:#8b95a5; --sub2:#5d6675;
+  --up:#e05a5a; --down:#3fa87a; --flat:#8b95a5;
+  --accent:#6b8fd6; --accent2:#6b8fd6; --warn:#d6a24a; --danger:#e05a5a; --ok:#3fa87a;
+  --gold:#d6a24a;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;line-height:1.6;padding:0 0 60px;-webkit-font-smoothing:antialiased}
+a{color:#9db4d8;text-decoration:none}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:50;background:rgba(15,17,21,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;gap:16px;height:54px}
+.topbar .logo{font-weight:700;font-size:14px;letter-spacing:.3px;display:flex;align-items:center;gap:8px;color:var(--txt)}
+.topbar .logo .dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.nav{display:flex;gap:1px;margin-left:6px;flex-wrap:wrap}
+.nav a{padding:5px 8px;border-radius:6px;font-size:12px;color:var(--sub);white-space:nowrap}
+.nav a:hover{background:rgba(255,255,255,.05);color:var(--txt)}
+.nav a.on{background:rgba(107,143,214,.14);color:#bcd0ee;font-weight:600}
+.topbar .meta{margin-left:auto;color:var(--sub2);font-size:11px;text-align:right;line-height:1.35}
+.topbar .meta b{color:var(--sub)}
+
+/* 页头 */
+.pagehead{padding:30px 0 18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.pagehead .kicker{color:var(--sub2);font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:10px}
+.pagehead h1{font-size:25px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:12px}
+.pagehead h1 .no{font-size:13px;width:28px;height:28px;border-radius:8px;background:var(--line2);color:var(--sub);display:inline-flex;align-items:center;justify-content:center;font-weight:700}
+.pagehead .q{color:var(--sub);font-size:13.5px;margin-top:9px}
+.pagehead .q b{color:var(--txt);font-weight:600}
+
+/* 决策结论条 */
+.verdict{display:flex;align-items:stretch;border-radius:12px;overflow:hidden;margin:18px 0 24px;border:1px solid var(--line);background:var(--panel)}
+.verdict .light{width:4px;flex:none}
+.verdict .body{flex:1;padding:16px 20px}
+.verdict .lab{font-size:11px;color:var(--sub2);letter-spacing:1px;margin-bottom:7px;text-transform:uppercase}
+.verdict .concl{font-size:16.5px;font-weight:700;margin-bottom:6px;line-height:1.4}
+.verdict .act{font-size:12.5px;color:var(--sub)}
+.verdict .act b{color:var(--txt)}
+.verdict .score{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 26px;border-left:1px solid var(--line);min-width:110px}
+.verdict .score .n{font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.verdict .score .u{font-size:10.5px;color:var(--sub2);margin-top:5px}
+.v-ok .light{background:var(--ok)} .v-ok .score .n{color:var(--ok)}
+.v-warn .light{background:var(--warn)} .v-warn .score .n{color:var(--warn)}
+.v-danger .light{background:var(--danger)} .v-danger .score .n{color:var(--danger)}
+.v-info .light{background:var(--accent)} .v-info .score .n{color:var(--accent)}
+
+/* 指标卡 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 15px;position:relative;overflow:hidden}
+.card .k{color:var(--sub);font-size:11.5px;margin-bottom:7px}
+.card .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.card .v small{font-size:12px;font-weight:500;color:var(--sub);margin-left:3px}
+.card .sub{font-size:11px;color:var(--sub2);margin-top:6px}
+.card .spark{position:absolute;right:0;bottom:0;opacity:.4;width:80px;height:34px}
+
+/* 模块 */
+.module{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:18px;overflow:hidden}
+.module>.hd{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.module>.hd .idx{width:22px;height:22px;border-radius:6px;background:var(--line2);color:var(--sub);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.module>.hd .t{font-weight:600;font-size:14.5px}
+.module>.hd .badge{margin-left:auto;font-size:10.5px;padding:2px 9px;border-radius:20px;border:1px solid var(--line2);color:var(--sub);font-weight:500}
+.badge.short,.badge.mid,.badge.exec,.badge.info{color:var(--sub);border-color:var(--line2);background:transparent}
+.module>.bd{padding:16px 18px}
+
+/* 有效性表 */
+.validity{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:4px}
+.validity th,.validity td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);font-size:12px}
+.validity th{color:var(--sub2);font-weight:500;font-size:11px}
+.validity th:first-child,.validity td:first-child{text-align:left}
+.validity .sig{color:var(--txt);font-weight:600}
+.validity .pos{color:var(--up)} .validity .neg{color:var(--down)}
+.validity .beat{color:var(--gold);font-weight:600}
+.validity tr:hover{background:rgba(255,255,255,.02)}
+
+/* 解读 */
+.howto{margin-top:14px;padding:12px 14px;background:var(--panel2);border-left:2px solid var(--accent);border-radius:0 6px 6px 0;font-size:12.5px;color:#b8c2d0;line-height:1.7}
+.howto b{color:var(--txt);font-weight:600}
+.howto .lab{color:var(--accent);font-weight:600;margin-right:6px}
+
+/* 表格 */
+table.grid{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.grid th,table.grid td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12px}
+table.grid th{color:var(--sub2);font-weight:500;font-size:11px;position:sticky;top:0;background:var(--panel)}
+table.grid th:first-child,table.grid td:first-child{text-align:left}
+table.grid tbody tr:hover{background:rgba(255,255,255,.02)}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--flat)}
+.tag{display:inline-block;padding:1px 7px;border-radius:20px;font-size:10.5px;line-height:1.6;border:1px solid var(--line2);color:var(--sub)}
+.tag.up{color:var(--up);border-color:rgba(224,90,90,.3)}
+.tag.down{color:var(--down);border-color:rgba(63,168,122,.3)}
+.tag.n{color:var(--sub);border-color:var(--line2)}
+.tag.warn{color:var(--warn);border-color:rgba(214,162,74,.3)}
+
+/* 进度条 */
+.bar{position:relative;height:7px;border-radius:4px;background:rgba(255,255,255,.05);overflow:hidden;min-width:60px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.dual{display:flex;height:14px;border-radius:4px;overflow:hidden;background:rgba(255,255,255,.05)}
+.dual i{display:block;height:100%}
+
+/* 图表 */
+.chart{width:100%;display:block}
+.sparkline{width:100%;height:44px;display:block}
+
+/* 网格布局 */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}.nav{display:none}}
+
+/* 新闻 */
+.news-item{padding:10px 0;border-bottom:1px solid var(--line)}
+.news-item:last-child{border-bottom:0}
+.news-item .tt{color:var(--txt);font-weight:600;font-size:12.5px;margin-bottom:3px}
+.news-item .cc{color:var(--sub);font-size:11.5px;line-height:1.55}
+
+/* 共振区 */
+.resonance{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:18px}
+.resonance .rt{font-weight:600;font-size:13.5px;color:var(--sub);margin-bottom:10px}
+.resonance .ri{display:flex;gap:10px;padding:7px 0;font-size:12.5px;border-bottom:1px solid var(--line)}
+.resonance .ri:last-child{border-bottom:0}
+.resonance .ri .s{flex:none;font-weight:600;min-width:64px;color:var(--txt)}
+.resonance .ri .d{color:var(--sub);flex:1}
+
+/* 页脚 */
+footer{margin-top:30px;text-align:center;color:var(--sub2);font-size:11.5px;padding-top:20px;border-top:1px solid var(--line)}
+footer .disc{max-width:720px;margin:10px auto 0;line-height:1.6}
