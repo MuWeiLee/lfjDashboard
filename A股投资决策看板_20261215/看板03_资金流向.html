@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>看板03 · 资金流向</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+/* 资金漏斗 */
+.funnel{display:flex;flex-direction:column;gap:8px}
+.funnel .lv{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--panel2);border-radius:9px;border-left:3px solid var(--accent)}
+.funnel .lv .tag2{font-size:10px;padding:2px 7px;border-radius:4px;background:rgba(107,143,214,.16);color:#9cbcff;white-space:nowrap}
+.funnel .lv .nm{font-size:13px;font-weight:700;min-width:78px}
+.funnel .lv .val{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.funnel .lv .ds{font-size:11.5px;color:var(--sub);flex:1;line-height:1.5}
+/* 四象限 */
+.q4{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.q4 .cell{padding:12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);position:relative}
+.q4 .cell.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 18px rgba(107,143,214,.18)}
+.q4 .cell .h{font-size:12px;font-weight:700;margin-bottom:5px}
+.q4 .cell .w{font-size:11px;color:var(--sub);line-height:1.5}
+.q4 .cell .wr{position:absolute;top:10px;right:11px;font-size:11px;font-weight:700}
+/* 持续性条 */
+.persist{display:flex;align-items:center;gap:8px;margin:5px 0}
+.persist .nm{width:74px;font-size:11.5px;color:var(--sub);text-align:right}
+.persist .tr{flex:1;height:9px;background:rgba(255,255,255,.05);border-radius:5px;overflow:hidden}
+.persist .tr i{display:block;height:100%;border-radius:5px}
+.persist .vv{width:64px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<script src="assets/common.js"></script>
+<script>
+(async () => {
+  const d = await B.load();
+  const flows = d.flows || [];
+  const V = d.validity.V;
+  const S = d.summary;
+  const inN = flows.filter(f => (f.mainIn || 0) > 0).length;
+  const outN = flows.filter(f => (f.mainIn || 0) < 0).length;
+  const totalIn = flows.reduce((s, f) => s + (f.mainIn || 0), 0);
+  const total5 = flows.reduce((s, f) => s + (f.main5 || 0), 0);
+  const top = flows[0], bot = flows[flows.length - 1];
+
+  /* ===== 第一层：总量资金（宏观水位） ===== */
+  const amtY = S.totalAmount / 1e12;                 // 万亿
+  const amtScore = Math.max(0, Math.min(100, 50 + (amtY - 1.5) * 45));
+  const amtLv = amtScore >= 62 ? 'ok' : amtScore >= 42 ? 'warn' : 'danger';
+  const amtTxt = amtY > 1.8 ? '放量·增量资金进场' : amtY < 1.2 ? '地量·存量博弈' : '中性·存量为主';
+
+  /* ===== 第二层：板块资金（中观集中度） ===== */
+  const inds = (d.industries || []).slice().sort((a, b) => b.amount - a.amount);
+  const indTotal = inds.reduce((s, i) => s + i.amount, 0);
+  const top3 = inds.slice(0, 3);
+  const top3Share = top3.reduce((s, i) => s + i.amount, 0) / indTotal * 100;
+  const upInds = inds.filter(i => i.chg > 0).length;
+  const indBreadth = upInds / inds.length * 100;
+  const focus = top3Share >= 45 ? '高度集中·主线明确' : top3Share >= 32 ? '中度集中·有主线' : '分散·无主线';
+
+  /* ===== 第三层：个股资金（微观龙头） ===== */
+  const inflowRatio = inN / flows.length * 100;
+  const persistRatio = totalIn !== 0 ? total5 / totalIn : 0;   // 5日/当日，>1 说明持续流入
+  const persistTxt = persistRatio > 2.5 ? '持续流入·真吸筹' : persistRatio > 1 ? '温和持续' : persistRatio > 0 ? '单日为主·持续性弱' : '5日转为净流出';
+
+  /* ===== 量价共振四象限（回测） ===== */
+  const hv = V.sh_high_volume.stat.h5, lv = V.sh_low_volume.stat.h5;
+  const hvol = V.sh_high_vol.stat.h5, lvol = V.sh_low_vol.stat.h5;
+  const quad = [
+    { k: '放量上涨', h: '资金流入 + 股价涨', w: '真吸筹·共振向上', wr: hv.win, n: hv.n, on: amtY > 1.5 && S.upDownRatio > 1.5, lv: 'ok' },
+    { k: '放量下跌', h: '资金流入 + 股价跌', w: '逆势吸筹或恐慌抛售', wr: hvol.win, n: hvol.n, on: amtY > 1.5 && S.upDownRatio < 1, lv: 'warn' },
+    { k: '缩量上涨', h: '资金流出 + 股价涨', w: '拉高出货嫌疑', wr: lvol.win, n: lvol.n, on: amtY < 1.2 && S.upDownRatio > 1.5, lv: 'warn' },
+    { k: '缩量下跌', h: '资金流出 + 股价跌', w: '顺势阴跌·等缩量见底', wr: lv.win, n: lv.n, on: amtY < 1.2 && S.upDownRatio < 1, lv: 'danger' },
+  ];
+  const curQuad = quad.find(q => q.on) || quad[0];
+
+  /* ===== 综合资金态度分 ===== */
+  let score = 50;
+  score += (amtScore - 50) * 0.35;                    // 总量权重最高
+  score += (inflowRatio - 50) * 0.3;                  // 个股流入广度
+  score += (indBreadth - 50) * 0.2;                   // 板块广度
+  score += persistRatio > 1 ? 6 : -4;                 // 持续性
+  score = Math.max(5, Math.min(95, Math.round(score)));
+  const level = score >= 60 ? 'ok' : score >= 42 ? 'warn' : 'danger';
+  const vm = {
+    ok: ['资金三层共振向上，增量资金进场', '可顺势加仓，重点跟踪资金持续流入的主线板块', 'ok'],
+    warn: ['资金分歧，总量与结构背离', '维持谨慎，只做资金明确流入且持续的方向', 'warn'],
+    danger: ['资金整体撤离，量能萎缩', '降低仓位，规避资金大幅流出个股', 'danger'],
+  }[level];
+
+  const lvC = (l) => l === 'ok' ? 'var(--ok)' : l === 'danger' ? 'var(--danger)' : 'var(--warn)';
+  const cycTag = (t) => `<span style="position:absolute;top:11px;right:12px;font-size:9.5px;padding:1px 6px;border-radius:3px;background:rgba(107,143,214,.16);color:#9cbcff">${t}</span>`;
+
+  /* ===== 顶部卡片：资金三层 + 态度 ===== */
+  const cards = [
+    B.card(cycTag('总量') + '两市成交额', `${amtY.toFixed(2)}<small>万亿</small>`, `<span style="color:${lvC(amtLv)}">${amtTxt}</span>`, ''),
+    B.card(cycTag('板块') + '主线集中度', `${top3Share.toFixed(0)}<small>%</small>`, `${focus} · ${top3.map(i => i.name).join('/')}`, ''),
+    B.card(cycTag('个股') + '龙头净流入', `<span class="${B.cls(totalIn)}">${B.fmtAmt(totalIn)}</span>`, `${inN}进 / ${outN}出 · 5日 ${B.fmtAmt(total5)}`, ''),
+    B.card(cycTag('持续性') + '5日/当日比', `${persistRatio.toFixed(1)}<small>x</small>`, persistTxt, ''),
+    B.card(cycTag('态度') + '资金态度分', `<span style="color:${lvC(level)}">${score}</span>`, `量价象限：${curQuad.k}`, ''),
+  ].join('');
+
+  /* ===== 模块1：资金三层漏斗 ===== */
+  const mod1 = B.module(1, '资金三层漏斗 · 从总量到个股', '框架 · 核心', 'info', `
+    <div class="funnel">
+      <div class="lv" style="border-left-color:${lvC(amtLv)}">
+        <span class="tag2">第一层 总量</span><span class="nm">市场水位</span>
+        <span class="val" style="color:${lvC(amtLv)}">${amtY.toFixed(2)}万亿</span>
+        <span class="ds">${amtTxt}。成交额是资金的总闸门——<b>没有量的行情走不远</b>，量能决定行情的天花板。</span>
+      </div>
+      <div class="lv" style="border-left-color:var(--accent)">
+        <span class="tag2">第二层 板块</span><span class="nm">主线集中度</span>
+        <span class="val" style="color:#9cbcff">${top3Share.toFixed(0)}%</span>
+        <span class="ds">${focus}。前三大板块（${top3.map(i => i.name).join('、')}）占成交 ${top3Share.toFixed(0)}%，<b>集中度越高说明主线越清晰、越值得重仓</b>。</span>
+      </div>
+      <div class="lv" style="border-left-color:${lvC(level)}">
+        <span class="tag2">第三层 个股</span><span class="nm">龙头资金</span>
+        <span class="val ${B.cls(totalIn)}">${B.fmtAmt(totalIn)}</span>
+        <span class="ds">${inN} 进 / ${outN} 出，5日累计 ${B.fmtAmt(total5)}。<b>${persistTxt}</b>——单日流入是噪音，5日持续才是真吸筹。</span>
+      </div>
+    </div>
+    ${B.howto('<b>看资金不能只看一个数字，要像漏斗一样自上而下过滤。</b>先看总量（有没有增量资金），再看板块（钱往哪个方向集中），最后看个股（龙头是否被持续买入）。<b>三层同向 = 强信号；三层背离 = 谨慎</b>。今日总量 ' + amtY.toFixed(2) + ' 万亿（' + amtTxt + '），主线集中度 ' + top3Share.toFixed(0) + '%，个股 ' + inN + ' 进 ' + outN + ' 出，' + persistTxt + '。')}
+  `);
+
+  /* ===== 模块2：量价共振四象限 ===== */
+  const qCells = quad.map(q => `
+    <div class="cell ${q.on ? 'on' : ''}">
+      <div class="wr" style="color:${lvC(q.lv)}">${q.wr}%</div>
+      <div class="h">${q.k}${q.on ? ' <span style="color:var(--accent);font-size:10px">◀ 当前</span>' : ''}</div>
+      <div class="w">${q.h}<br>${q.w}</div>
+    </div>`).join('');
+  const mod2 = B.module(2, '量价共振四象限 · 资金与股价的交叉验证', '回测 · 核心', 'info', `
+    <div class="q4">${qCells}</div>
+    <div style="margin-top:12px;font-size:12px;color:var(--sub);line-height:1.7">
+      右上角数字为该象限历史 <b>5日上涨胜率</b>（基于上证近两年量能分位回测）。当前处于 <b style="color:var(--accent)">${curQuad.k}</b> 象限。
+    </div>
+    ${B.howto('<b>资金流最大的陷阱是"单日噪音"，正确用法是做交叉验证。</b>把"资金方向"和"股价方向"交叉，得到四个象限：<b>放量上涨（真吸筹，胜率 ' + hv.win + '%）最值得跟</b>；放量下跌（逆势吸筹或恐慌，胜率 ' + hvol.win + '%）需甄别；缩量上涨（拉高出货嫌疑，胜率 ' + lvol.win + '%）要警惕；缩量下跌（顺势阴跌，胜率 ' + lv.win + '%）等缩量见底。今日量能 ' + amtY.toFixed(2) + ' 万亿、涨跌比 ' + S.upDownRatio + '，落在「' + curQuad.k + '」——' + curQuad.w + '。')}
+  `);
+
+  /* ===== 模块3：资金持续性（5日 vs 当日） ===== */
+  const persistList = flows.slice(0, 8).map(f => {
+    const r = f.mainIn !== 0 ? f.main5 / f.mainIn : 0;
+    const w = Math.min(100, Math.abs(r) / 4 * 100);
+    const c = r > 1.5 ? 'var(--up)' : r > 0 ? 'var(--warn)' : 'var(--down)';
+    return `<div class="persist"><span class="nm">${B.esc(f.name)}</span><span class="tr"><i style="width:${w}%;background:${c}"></i></span><span class="vv ${B.cls(f.main5)}">${r.toFixed(1)}x</span></div>`;
+  }).join('');
+  const mod3 = B.module(3, '资金持续性 · 区分真吸筹与一日游', '短周期 · 跟踪', 'short', `
+    ${persistList}
+    <div style="margin-top:10px;font-size:11.5px;color:var(--sub2)">条形 = 5日净流入 / 当日净流入 的倍数。&gt;2.5x 为持续流入，1-2.5x 温和，&lt;1x 说明主要靠单日脉冲。</div>
+    ${B.howto('<b>单日主力净流入是最容易被操纵、也最容易误导的数据。</b>机构建仓是连续多日的行为，所以要看 <b>5日累计 / 当日</b> 的比值：比值越大说明流入越持续、越可能是真吸筹；比值接近 1 说明就是单日脉冲，第二天可能就撤了。<b>只买"持续流入"的票，不追"单日暴量"的票。</b>')}
+  `);
+
+  /* ===== 模块4：ETF 被动资金 ===== */
+  const etfs = (d.etfs || []).slice().sort((a, b) => b.amount - a.amount).slice(0, 10);
+  const etfRows = etfs.map(e => `<tr><td>${B.esc(e.name)}</td><td class="${B.cls(e.chg)}">${B.fmtPct(e.chg)}</td><td>${B.fmtAmt(e.amount)}</td><td class="${B.cls(e.premium)}">${e.premium !== null ? (e.premium > 0 ? '+' : '') + e.premium.toFixed(2) + '%' : '—'}</td><td>${e.scale ? B.fmtCap(e.scale) : '—'}</td></tr>`).join('');
+  const premAvg = etfs.filter(e => e.premium !== null).reduce((s, e) => s + e.premium, 0) / etfs.filter(e => e.premium !== null).length;
+  const mod4 = B.module(4, 'ETF 被动资金 · 增量资金的观察窗', '短周期', 'short', `
+    <table class="grid"><thead><tr><th>ETF</th><th>涨跌</th><th>成交额</th><th>溢/折价</th><th>规模</th></tr></thead><tbody>${etfRows}</tbody></table>
+    ${B.howto('<b>ETF 是场外资金进场的"观察窗"。</b>宽基ETF份额大增 = 有场外资金借道入市（托底或抄底）；行业ETF份额暴增 = 资金集中押注某赛道。<b>溢折价反映情绪</b>：溢价（价格&gt;净值）说明抢筹情绪高，折价说明抛压大。当前样本 ETF 平均溢折价 ' + premAvg.toFixed(2) + '%，' + (premAvg > 0.1 ? '整体溢价，情绪偏热' : premAvg < -0.1 ? '整体折价，情绪偏冷' : '基本平水，情绪中性') + '。')}
+  `);
+
+  /* ===== 模块5：逆势吸筹机会 ===== */
+  const diverge = flows.filter(f => (f.mainIn || 0) > 1e8).map(f => {
+    const st = (d.stocks || []).find(s => s.code === f.code);
+    return { ...f, chg: st ? st.chg : 0 };
+  }).filter(f => f.chg < 0).slice(0, 6);
+  const dRows = diverge.length ? diverge.map(f => `<tr><td>${B.esc(f.name)}</td><td class="down">${B.fmtPct(f.chg)}</td><td class="up">${B.fmtAmt(f.mainIn)}</td><td>${f.mainIn !== 0 ? (f.main5 / f.mainIn).toFixed(1) + 'x' : '—'}</td><td><span class="tag warn">逆势吸筹</span></td></tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--sub)">今日无明显"资金流入但股价下跌"的背离个股</td></tr>';
+  const mod5 = B.module(5, '逆势吸筹 · 资金与股价背离', '短周期 · 机会', 'short', `
+    <table class="grid"><thead><tr><th>个股</th><th>当日涨跌</th><th>主力净流入</th><th>持续性</th><th>信号</th></tr></thead><tbody>${dRows}</tbody></table>
+    ${B.howto('<b>股价下跌但主力资金逆势净流入，往往是机构借跌吸筹，是潜在低吸信号。</b>说明"有聪明钱在散户恐慌时买入"。但必须确认：①流入要连续2-3日（看持续性列）；②跌幅不能太大（否则可能是接盘）。<b>背离 + 持续流入 = 高胜率低吸；背离 + 单日脉冲 = 可能是假信号。</b>')}
+  `);
+
+  /* ===== 模块6：决策合成 ===== */
+  const pos = level === 'ok' ? '6-7 成' : level === 'warn' ? '4-5 成' : '2-3 成';
+  const mod6 = B.module(6, '资金决策合成 · 仓位与方向', '结论', 'info', `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div style="padding:13px;background:var(--panel2);border-radius:9px">
+        <div style="font-size:11px;color:var(--sub2);margin-bottom:5px">仓位（β）</div>
+        <div style="font-size:20px;font-weight:700;color:${lvC(level)}">${pos}</div>
+        <div style="font-size:11.5px;color:var(--sub);margin-top:4px">资金态度分 ${score} · ${level === 'ok' ? '可积极' : level === 'warn' ? '需精选' : '宜防守'}</div>
+      </div>
+      <div style="padding:13px;background:var(--panel2);border-radius:9px">
+        <div style="font-size:11px;color:var(--sub2);margin-bottom:5px">方向（α）</div>
+        <div style="font-size:15px;font-weight:700;color:#9cbcff">${top3[0].name} 等主线</div>
+        <div style="font-size:11.5px;color:var(--sub);margin-top:4px">集中度 ${top3Share.toFixed(0)}% · ${focus}</div>
+      </div>
+    </div>
+    <div style="margin-top:12px;padding:12px 14px;background:rgba(107,143,214,.08);border-radius:9px;font-size:12.5px;line-height:1.75">
+      <b style="color:#9cbcff">一句话结论：</b>总量 ${amtY.toFixed(2)} 万亿（${amtTxt}），主线集中度 ${top3Share.toFixed(0)}%（${focus}），龙头 ${inN} 进 ${outN} 出且${persistTxt}。当前量价象限为 <b>${curQuad.k}</b>（历史胜率 ${curQuad.wr}%）。<b>操作上：仓位 ${pos}，聚焦 ${top3[0].name} 等资金持续流入的主线，只买"持续流入"不追"单日暴量"。</b>
+    </div>
+  `);
+
+  const resonance = `<div class="resonance"><div class="rt">⟡ 跨看板共振提示</div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与④轮动</span><span class="d">个股资金若集中在同一板块，说明是板块级主线资金，比零散个股流入更有意义，应结合看板④确认轮动方向。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与②温度</span><span class="d">温度低 + 资金开始回流（净流入家数增多）= 底部资金先行信号，比单纯温度反弹更可靠。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与⑥情绪</span><span class="d">资金流出 + 情绪亢奋 = 拉高出货高危区；资金流入 + 情绪冰点 = 最佳低吸共振。</span></div>
+  </div>`;
+
+  const html = B.pagehead(3, '资金流向', '有没有增量资金？钱在往哪流？谁在买、谁在卖？')
+    + B.verdict(vm[2], vm[0], vm[1], score, '资金态度分')
+    + `<div class="cards" style="grid-template-columns:repeat(5,1fr)">${cards}</div>` + resonance + mod1 + mod2 + mod3 + mod4 + mod5 + mod6 + B.footer();
+  B.mount('看板03_资金流向.html', html);
+})();
+</script>
+</body>
+</html>

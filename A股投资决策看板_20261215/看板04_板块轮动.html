@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>看板04 · 板块轮动雷达</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+/* 四阶段轮动 */
+.rot{display:flex;gap:6px;margin:6px 0}
+.rot .st{flex:1;padding:11px 8px;background:var(--panel2);border-radius:8px;text-align:center;border:1px solid var(--line);position:relative}
+.rot .st.on{border-color:var(--accent);background:rgba(107,143,214,.1);box-shadow:0 0 0 1px var(--accent)}
+.rot .st .nm{font-size:12px;font-weight:700;margin-bottom:3px}
+.rot .st .ds{font-size:10px;color:var(--sub2);line-height:1.4}
+.rot .st .ar{position:absolute;right:-7px;top:50%;transform:translateY(-50%);color:var(--sub2);font-size:11px;z-index:2}
+.rot .st:last-child .ar{display:none}
+/* 动量矩阵 */
+.mtx{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.mtx .c{padding:11px 12px;background:var(--panel2);border-radius:9px;border-left:3px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mtx .c .nm2{font-size:12.5px;font-weight:600}
+.mtx .c .rt2{font-size:11px;color:var(--sub2);margin-top:2px}
+.mtx .c .bg2{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 扩散条 */
+.spread{display:flex;height:16px;border-radius:4px;overflow:hidden;margin:8px 0 4px}
+.spread i{display:block;height:100%}
+</style>
+</head>
+<body>
+<script src="assets/common.js"></script>
+<script>
+(async () => {
+  const d = await B.load();
+  const inds = d.industries || [];
+  const perf = d.indPerf || [];
+  const V = d.validity.V;
+  const S = d.summary;
+  const top = inds[0], bot = inds[inds.length - 1];
+  const upN = inds.filter(i => i.chg > 0).length;
+  const downN = inds.filter(i => i.chg < 0).length;
+  const maxAbs = Math.max(...inds.map(i => Math.abs(i.chg)), 1);
+
+  /* ===== 轮动阶段判定（四阶段） =====
+     用「上涨板块占比 + 主线集中度 + 多周期共振数」判定 */
+  const breadth = upN / inds.length * 100;                       // 上涨广度
+  const indsAmt = inds.reduce((s, i) => s + i.amount, 0);
+  const top3Share = inds.slice().sort((a, b) => b.amount - a.amount).slice(0, 3).reduce((s, i) => s + i.amount, 0) / indsAmt * 100;
+  const resonance3 = perf.filter(p => (p.r5 ?? -99) > 0 && (p.r20 ?? -99) > 0 && (p.r60 ?? -99) > 0).length;
+  const resonance2 = perf.filter(p => (p.r20 ?? -99) > 0 && (p.r60 ?? -99) > 0).length;
+
+  let stage, stageNm, stageDs;
+  if (breadth >= 60 && top3Share >= 40 && resonance3 >= 3) { stage = 'main'; stageNm = '主线扩散'; stageDs = '普涨+集中+共振，最强阶段'; }
+  else if (breadth >= 60) { stage = 'spread'; stageNm = '全面扩散'; stageDs = '普涨但共振不足，轮动快'; }
+  else if (breadth >= 35) { stage = 'diverge'; stageNm = '结构分化'; stageDs = '涨跌各半，精选主线'; }
+  else { stage = 'ebb'; stageNm = '退潮收缩'; stageDs = '普跌，资金撤离'; }
+  const STAGES = [
+    { k: 'main', nm: '主线扩散', ds: '普涨+集中' },
+    { k: 'spread', nm: '全面扩散', ds: '普涨无主线' },
+    { k: 'diverge', nm: '结构分化', ds: '涨跌各半' },
+    { k: 'ebb', nm: '退潮收缩', ds: '普跌撤离' },
+  ];
+
+  /* ===== 动量质量矩阵（5/20/60 三周期组合） ===== */
+  const quad = perf.map(p => {
+    const s5 = (p.r5 ?? 0) > 0, s20 = (p.r20 ?? 0) > 0, s60 = (p.r60 ?? 0) > 0;
+    let q, qc;
+    if (s5 && s20 && s60) { q = '三周期共振'; qc = 'var(--up)'; }
+    else if (!s5 && s20 && s60) { q = '强势回调'; qc = 'var(--warn)'; }
+    else if (s5 && !s20 && !s60) { q = '超跌反弹'; qc = 'var(--gold)'; }
+    else if (!s5 && !s20 && !s60) { q = '持续弱势'; qc = 'var(--down)'; }
+    else { q = '动量混乱'; qc = 'var(--sub2)'; }
+    return { ...p, q, qc };
+  });
+  const qGroup = {};
+  quad.forEach(p => { (qGroup[p.q] = qGroup[p.q] || []).push(p); });
+  const mainline = (qGroup['三周期共振'] || []).sort((a, b) => b.r20 - a.r20);
+  const pullback = (qGroup['强势回调'] || []).sort((a, b) => b.r20 - a.r20);
+  const rebound = (qGroup['超跌反弹'] || []).sort((a, b) => b.r5 - a.r5);
+  const weak = (qGroup['持续弱势'] || []).sort((a, b) => a.r20 - b.r20);
+
+  /* ===== 轮动强度分 ===== */
+  let score = 50;
+  score += (breadth - 50) * 0.35;
+  score += resonance3 * 5;
+  score += top3Share >= 40 ? 8 : top3Share >= 28 ? 2 : -6;
+  if (stage === 'spread') score = Math.min(score, 58);   // 普涨但无共振 → 封顶在 warn
+  score = Math.max(5, Math.min(95, Math.round(score)));
+  const level = score >= 60 ? 'ok' : score >= 42 ? 'warn' : 'danger';
+  const vm = {
+    ok: ['主线明确、多周期共振，赚钱效应好', '可积极做多最强主线，跟随轮动，回调即加仓', 'ok'],
+    warn: ['板块分化，结构性轮动为主', '精选多周期共振板块，回避弱势，快进快出', 'warn'],
+    danger: ['板块普跌，资金撤离，无主线', '降低仓位，只保留最强主线或空仓等待', 'danger'],
+  }[level];
+
+  const lvC = (l) => l === 'ok' ? 'var(--ok)' : l === 'danger' ? 'var(--danger)' : 'var(--warn)';
+  const cycTag = (t) => `<span style="position:absolute;top:11px;right:12px;font-size:9.5px;padding:1px 6px;border-radius:3px;background:rgba(107,143,214,.16);color:#9cbcff">${t}</span>`;
+
+  const cards = [
+    B.card(cycTag('阶段') + '轮动阶段', `<span style="color:${lvC(level)}">${stageNm}</span>`, stageDs, ''),
+    B.card(cycTag('广度') + '上涨板块', `<span class="up">${upN}</span><small>/${inds.length}</small>`, `广度 ${breadth.toFixed(0)}% · ${downN} 跌`, ''),
+    B.card(cycTag('集中') + '主线集中度', `${top3Share.toFixed(0)}<small>%</small>`, top3Share >= 40 ? (resonance3 >= 3 ? '高度集中·主线明确' : '高度集中·待共振确认') : top3Share >= 28 ? '中度集中' : '分散·无主线', ''),
+    B.card(cycTag('共振') + '三周期共振', `<span style="color:var(--up)">${resonance3}</span><small>个</small>`, `5/20/60日全正 · 二周期 ${resonance2} 个`, ''),
+    B.card(cycTag('极值') + '最强 / 最弱', `<span class="up">${B.esc(top.name)}</span>`, `最弱 ${B.esc(bot.name)} ${B.fmtPct(bot.chg)}`, ''),
+  ].join('');
+
+  /* ===== 模块1：轮动阶段定位 ===== */
+  const rotHtml = STAGES.map((s, i) => `<div class="st ${s.k === stage ? 'on' : ''}"><div class="nm" style="${s.k === stage ? 'color:#9cbcff' : ''}">${s.nm}</div><div class="ds">${s.ds}</div><span class="ar">→</span></div>`).join('');
+  const mod1 = B.module(1, '轮动阶段定位 · 现在处于哪一段', '框架 · 核心', 'info', `
+    <div class="rot">${rotHtml}</div>
+    <div style="margin-top:12px;padding:12px 14px;background:rgba(107,143,214,.08);border-radius:9px;font-size:12.5px;line-height:1.75">
+      当前：<b style="color:#9cbcff">${stageNm}</b>（${stageDs}）。上涨广度 ${breadth.toFixed(0)}%、主线集中度 ${top3Share.toFixed(0)}%、三周期共振 ${resonance3} 个。
+    </div>
+    ${B.howto('<b>轮动不是随机乱窜，而是有阶段的。</b>用「上涨广度」和「主线集中度」两个维度定位：<b>主线扩散</b>（普涨+集中，最强，重仓做多）→ <b>全面扩散</b>（普涨无主线，轮动极快，难做）→ <b>结构分化</b>（涨跌各半，精选主线）→ <b>退潮收缩</b>（普跌，空仓等）。<b>阶段决定策略：扩散期做多、分化期精选、退潮期休息。</b>当前处于「' + stageNm + '」，对应策略：' + vm[1] + '。')}
+  `);
+
+  /* ===== 模块2：动量质量矩阵 ===== */
+  const qOrder = ['三周期共振', '强势回调', '超跌反弹', '持续弱势'];
+  const qHtml = qOrder.map(q => {
+    const arr = qGroup[q] || [];
+    const p0 = arr[0];
+    const col = q === '三周期共振' ? 'var(--up)' : q === '强势回调' ? 'var(--warn)' : q === '超跌反弹' ? 'var(--gold)' : 'var(--down)';
+    const list = arr.length ? arr.slice(0, 3).map(x => x.name).join('、') : '无';
+    return `<div class="c" style="border-left-color:${col}"><div><div class="nm2" style="color:${col}">${q}</div><div class="rt2">${list}</div></div><div class="bg2" style="color:${col}">${arr.length}<small style="font-size:10px;color:var(--sub2)">个</small></div></div>`;
+  }).join('');
+  const mod2 = B.module(2, '动量质量矩阵 · 5/20/60日组合', '短-中周期 · 核心', 'mid', `
+    <div class="mtx">${qHtml}</div>
+    ${B.howto('<b>把 5日、20日、60日 三个周期的正负组合起来，判断动量的"质量"：</b><br>① <b style="color:var(--up)">三周期共振</b>（全正）= 趋势最健康，是主线最可能的所在，优先配置；<br>② <b style="color:var(--warn)">强势回调</b>（5日负、20/60正）= 强势板块短期调整，是低吸机会；<br>③ <b style="color:var(--gold)">超跌反弹</b>（5日正、20/60负）= 短期反弹但中期未扭转，持续性存疑，快进快出；<br>④ <b style="color:var(--down)">持续弱势</b>（全负）= 下跌趋势，坚决回避。<br>当前三周期共振 ' + resonance3 + ' 个、强势回调 ' + pullback.length + ' 个、超跌反弹 ' + rebound.length + ' 个。')}
+  `);
+
+  /* ===== 模块3：主线识别（三周期共振） ===== */
+  const mlRows = mainline.length ? mainline.map(p => `<tr><td>${B.esc(p.name)}</td><td class="up">${B.fmtPct(p.r5)}</td><td class="up">${B.fmtPct(p.r20)}</td><td class="up">${B.fmtPct(p.r60)}</td><td><span class="tag up">主线</span></td></tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--sub);padding:16px">当前无板块满足"5/20/60日全部为正"的三周期共振。今日虽有 ' + upN + ' 个行业上涨（广度 ' + breadth.toFixed(0) + '%），但多为20/60日仍处下行中的超跌反弹——<b>普涨但缺中期趋势</b>，属于轮动快、持续性弱的阶段，宜精选而非重仓追涨</td></tr>';
+  const mod3 = B.module(3, '主线识别 · 三周期共振板块', '中周期 · 方向', 'mid', `
+    <table class="grid"><thead><tr><th>行业</th><th>5日</th><th>20日</th><th>60日</th><th>判定</th></tr></thead><tbody>${mlRows}</tbody></table>
+    ${B.howto('<b>主线 = 资金持续流入、多周期同步走强的板块，是"买哪个方向"的答案。</b>当前三周期共振板块 ' + mainline.length + ' 个' + (mainline.length ? '（' + mainline.slice(0, 3).map(p => p.name).join('、') + '），是最值得跟踪的方向' : '，说明今日普涨主要来自超跌反弹，中期趋势尚未确立') + '。<b>广度好但无共振 = 轮动快、持续性弱</b>，此时宜精选个股、快进快出，不宜重仓押注单一方向。')}
+  `);
+
+  /* ===== 模块4：超跌反转 + 回测 ===== */
+  const osList = [...rebound, ...weak.slice(0, 5)].slice(0, 6);
+  const osRows = osList.length ? osList.map(p => `<tr><td>${B.esc(p.name)}</td><td class="down">${B.fmtPct(p.r20)}</td><td class="${B.cls(p.r5)}">${B.fmtPct(p.r5)}</td><td>${(p.r5 ?? 0) > 0 ? '<span class="tag up">已企稳</span>' : '<span class="tag n">仍在跌</span>'}</td></tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--sub)">无</td></tr>';
+  const mod4 = B.module(4, '超跌反转 · 逆向机会与回测', '短周期 · 逆向', 'short', `
+    <table class="grid"><thead><tr><th>超跌行业</th><th>20日</th><th>5日</th><th>状态</th></tr></thead><tbody>${osRows}</tbody></table>
+    ${B.validityTable(['历史信号', '样本数', '后续20日超额', '相对沪深300胜率'], [
+      ['20日涨幅后5行业（超跌）', String(V.ind_momentum_bottom5.h20.n), { v: '+' + V.ind_momentum_bottom5.h20.avgExcess + '%', cls: 'pos' }, { v: V.ind_momentum_bottom5.h20.win + '%', cls: 'pos' }],
+      ['20日涨幅前5行业（追涨）', String(V.ind_momentum_top5.h20.n), { v: '+' + V.ind_momentum_top5.h20.avgExcess + '%', cls: 'neg' }, { v: V.ind_momentum_top5.h20.win + '%', cls: 'neg' }],
+    ])}
+    ${B.howto('<b>A股行业层面一个重要的反直觉规律：追涨是负期望，超跌反转反而略有效。</b>历史统计（' + V.ind_momentum_top5.h20.n + ' 个样本）显示，20日涨幅前5的板块后续20日相对沪深300超额仅 +' + V.ind_momentum_top5.h20.avgExcess + '%（胜率 ' + V.ind_momentum_top5.h20.win + '%），几乎无超额；而20日超跌后5的板块后续超额 +' + V.ind_momentum_bottom5.h20.avgExcess + '%（胜率 ' + V.ind_momentum_bottom5.h20.win + '%' + (V.ind_momentum_bottom5.h20.win > V.ind_momentum_top5.h20.win ? '，明显更高' : '') + '）。<b>所以"在超跌中找企稳反弹"比"追今天涨得最多的"更值得做</b>，但必须等 5 日转正（企稳）再介入。')}
+  `);
+
+  /* ===== 模块5：行业强弱全景 ===== */
+  const bars = inds.map(i => B.hbar(B.esc(i.name), i.chg, maxAbs, i.chg >= 0 ? 'var(--up)' : 'var(--down)')).join('');
+  const mod5 = B.module(5, '行业当日强弱全景', '短周期 · 观察', 'short', `
+    ${bars}
+    ${B.howto('<b>当日涨跌排名是最直观的板块温度，但单日排名噪音极大，不能作为买入依据。</b>真正的用法是看<b>连续性</b>——某板块能否连续3日以上居前，那才是资金在持续做多。单日暴涨的板块（尤其无基本面支撑的）往往是"一日游"，追进去容易站岗。<b>把这张图当"体检表"而不是"买卖信号"。</b>')}
+  `);
+
+  /* ===== 模块6：决策合成 ===== */
+  const pos = level === 'ok' ? '6-7 成' : level === 'warn' ? '4-5 成' : '2-3 成';
+  const mainName = mainline[0]?.name || (pullback[0]?.name || top.name);
+  const mod6 = B.module(6, '轮动决策合成 · 仓位与方向', '结论', 'info', `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div style="padding:13px;background:var(--panel2);border-radius:9px">
+        <div style="font-size:11px;color:var(--sub2);margin-bottom:5px">仓位（β）</div>
+        <div style="font-size:20px;font-weight:700;color:${lvC(level)}">${pos}</div>
+        <div style="font-size:11.5px;color:var(--sub);margin-top:4px">轮动强度分 ${score} · ${stageNm}</div>
+      </div>
+      <div style="padding:13px;background:var(--panel2);border-radius:9px">
+        <div style="font-size:11px;color:var(--sub2);margin-bottom:5px">方向（α）</div>
+        <div style="font-size:15px;font-weight:700;color:#9cbcff">${B.esc(mainName)}</div>
+        <div style="font-size:11.5px;color:var(--sub);margin-top:4px">${mainline.length ? '三周期共振主线' : '暂无共振主线·等信号'}</div>
+      </div>
+    </div>
+    <div style="margin-top:12px;padding:12px 14px;background:rgba(107,143,214,.08);border-radius:9px;font-size:12.5px;line-height:1.75">
+      <b style="color:#9cbcff">一句话结论：</b>当前处于「${stageNm}」（上涨广度 ${breadth.toFixed(0)}%、集中度 ${top3Share.toFixed(0)}%、三周期共振 ${resonance3} 个）。<b>操作上：仓位 ${pos}，${mainline.length ? '重点配置 ' + mainName + ' 等三周期共振主线，强势回调可低吸' : '广度虽好但缺中期共振，以精选超跌企稳板块、快进快出为主，不重仓押注单一方向'}；坚决回避持续弱势板块，不追单日暴涨。</b>
+    </div>
+  `);
+
+  const resonance = `<div class="resonance"><div class="rt">⟡ 跨看板共振提示</div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与③资金</span><span class="d">板块走强若伴随该板块个股主力资金持续净流入，才是真主线（资金+价格共振），否则可能是一日游。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与⑤个股</span><span class="d">确定主线板块后，在看板⑤中挑选该板块内量价健康、资金流入的龙头个股。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与②温度</span><span class="d">温度低位 + 板块开始扩散（广度回升）= 轮动启动的早期信号，比温度高位追涨更安全。</span></div>
+  </div>`;
+
+  const html = B.pagehead(4, '板块轮动雷达', '买哪个方向？主线在哪、是扩散还是收缩？')
+    + B.verdict(vm[2], vm[0], vm[1], score, '轮动强度分')
+    + `<div class="cards" style="grid-template-columns:repeat(5,1fr)">${cards}</div>` + resonance + mod1 + mod2 + mod3 + mod4 + mod5 + mod6 + B.footer();
+  B.mount('看板04_板块轮动.html', html);
+})();
+</script>
+</body>
+</html>
