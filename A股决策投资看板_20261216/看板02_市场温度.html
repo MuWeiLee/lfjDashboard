@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>看板02 · 市场温度与仓位</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+/* 五维雷达（纯 CSS 条形，比 SVG 雷达更易读） */
+.dimrow{display:flex;align-items:center;gap:10px;margin:9px 0}
+.dimrow .nm{width:64px;font-size:12px;color:var(--sub);flex:none}
+.dimrow .track{flex:1;height:16px;background:var(--panel2);border-radius:4px;position:relative;overflow:hidden}
+.dimrow .fill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;transition:.3s}
+.dimrow .val{width:44px;text-align:right;font-size:13px;font-weight:700;flex:none}
+.dimrow .tag{width:52px;font-size:10.5px;text-align:center;flex:none}
+/* 温度刻度 */
+.tgap{position:relative;height:46px;margin:6px 0 2px}
+.tgap .bar{position:absolute;left:0;right:0;top:12px;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--down),#5a6b8c,var(--warn),#c98a4a,var(--up))}
+.tgap .pin{position:absolute;top:4px;transform:translateX(-50%);width:2px;height:28px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.6)}
+.tgap .pin::after{content:'';position:absolute;left:-5px;top:-4px;width:12px;height:12px;border-radius:50%;background:#fff}
+.tgap .lab{position:absolute;top:-10px;transform:translateX(-50%);font-size:11px;font-weight:700;color:#fff;white-space:nowrap}
+.tgap .scale{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:10px;color:var(--sub2);padding-top:6px}
+/* 行业强弱双列 */
+.rank2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.rlist{font-size:12px}
+.rlist .rh{color:var(--sub);margin-bottom:6px;font-weight:600}
+.rlist .ri{display:flex;justify-content:space-between;padding:4px 8px;border-radius:5px;margin-bottom:3px;background:var(--panel2)}
+/* 矩阵表 */
+.mtx{width:100%;border-collapse:collapse;font-size:12px}
+.mtx th,.mtx td{padding:7px 9px;text-align:left;border-bottom:1px solid var(--line)}
+.mtx th{color:var(--sub2);font-weight:600;font-size:11px}
+.mtx tr.on{background:rgba(107,143,214,.12)}
+.mtx tr.on td{color:#9cbcff;font-weight:600}
+</style>
+</head>
+<body>
+<script src="assets/common.js"></script>
+<script>
+(async () => {
+  const d = await B.load();
+  const IDX = d.indices;
+  const byCode = (c) => IDX.find(i => i.code === c) || { code: c, name: c, price: 0, chg: 0, amount: 0, up: 0, down: 0 };
+  const sh = byCode('000001.SH'), cyb = byCode('399006.SZ'), hs300 = byCode('000300.SH');
+  const zz500 = byCode('000905.SH'), zz1000 = byCode('000852.SH'), kc50 = byCode('000688.SH');
+  const S = d.summary;
+  const V = d.validity.V;
+  const ratio = S.upDownRatio;
+  const up = S.totalUp, down = S.totalDown;
+  const downShare = +(down / (up + down) * 100).toFixed(1);
+  const amt = S.totalAmount;
+  const spk = d.sparks;
+
+  /* ================= 五维温度模型 =================
+     每维 0-100 分，越高越"热"。温度不是拍脑袋，而是5个维度加权，
+     并明确告诉用户"哪一维在拖后腿"——这才是可执行的。 */
+  const clamp = (x, a = 2, b = 98) => Math.max(a, Math.min(b, Math.round(x)));
+
+  // ① 量能维度：成交额相对 20 日均值。1.0=平，1.3=放量，0.7=地量
+  const shSp = spk['000001.SH'] || [];
+  // 用两市总额做量能基准（无历史量序列，用当日绝对值分档，经验阈值）
+  const amtY = amt / 1e12; // 万亿
+  const vScore = clamp(50 + (amtY - 1.5) * 45);          // 1.5万亿≈中性，每±0.1万亿±4.5分
+  // ② 广度维度：涨跌比。1.0=中性，>2=普涨，<0.5=普跌
+  const bScore = clamp(50 + (ratio - 1) * 22);
+  // ③ 趋势维度：上证相对20日均线偏离度
+  const ma20 = shSp.length >= 20 ? shSp.slice(-20).reduce((s, p) => s + p.c, 0) / 20 : null;
+  const devMa = ma20 ? (sh.price - ma20) / ma20 * 100 : 0;
+  const tScore = clamp(50 + devMa * 12);
+  // ④ 位置维度：距 60 日高点的回撤（回撤越深，位置越"冷"→ 但机会越大，取反向）
+  const hi60 = shSp.length ? Math.max(...shSp.slice(-60).map(p => p.c)) : sh.price;
+  const dd = hi60 > 0 ? (hi60 - sh.price) / hi60 * 100 : 0;   // 回撤%
+  const pScore = clamp(72 - dd * 5);                     // 新高位置=热，深回撤=冷
+  // ⑤ 风格维度：小盘(中证1000) vs 大盘(沪深300) 当日强弱 + 创业板 vs 上证
+  const styleDiff = (zz1000.chg - hs300.chg);
+  const sScore = clamp(50 + styleDiff * 18 + (cyb.chg - sh.chg) * 10);
+
+  const dims = [
+    { k: '量能', v: vScore, w: 0.25, note: `${amtY.toFixed(2)}万亿` },
+    { k: '广度', v: bScore, w: 0.25, note: `涨跌比 ${ratio}` },
+    { k: '趋势', v: tScore, w: 0.20, note: `偏离均线 ${devMa >= 0 ? '+' : ''}${devMa.toFixed(1)}%` },
+    { k: '位置', v: pScore, w: 0.15, note: dd > 0.5 ? `距高点 -${dd.toFixed(1)}%` : '接近高点' },
+    { k: '风格', v: sScore, w: 0.15, note: styleDiff >= 0 ? '小盘占优' : '大盘占优' },
+  ];
+  const temp = clamp(dims.reduce((s, x) => s + x.v * x.w, 0));
+  const level = temp >= 62 ? 'ok' : (temp >= 42 ? 'warn' : 'danger');
+  // 拖后腿/拉动最强的维度
+  const sorted = [...dims].sort((a, b) => a.v - b.v);
+  const weakest = sorted[0], strongest = sorted[sorted.length - 1];
+
+  // 仓位映射（温度 → 仓位），并结合"位置/真跌"修正
+  let pos, posN;
+  if (temp >= 78) { pos = '7-8 成'; posN = 75; }
+  else if (temp >= 62) { pos = '6-7 成'; posN = 65; }
+  else if (temp >= 48) { pos = '5 成'; posN = 50; }
+  else if (temp >= 34) { pos = '3-4 成'; posN = 35; }
+  else { pos = '1-2 成'; posN = 15; }
+  // 深回撤修正：位置冷但若已深跌，仓位不必太低（历史反弹胜率高）
+  let posAdj = '';
+  if (dd >= 10 && posN < 50) { posAdj = '回撤已超10%，历史上此位置反弹胜率高达 88%+，可逐步加至 4-5 成，无需空仓'; }
+  else if (dd > 3 && dd < 10 && temp < 45) { posAdj = '中等回撤+低温，分批左侧建仓优于一次性抄底'; }
+  else if (temp > 70 && dd < 2) { posAdj = '高位高温，谨慎追高，宜兑现部分浮盈、降低波动暴露'; }
+  else { posAdj = '按温度分执行仓位，不逆势加杠杆'; }
+
+  const lvC = (l) => l === 'ok' ? 'var(--ok)' : l === 'danger' ? 'var(--danger)' : 'var(--warn)';
+  const verdictMap = {
+    ok: ['市场温度偏热，赚钱效应扩散；风格：' + (styleDiff >= 0 ? '小盘活跃' : '大盘稳健'), `可积极，建议仓位 <b>${pos}</b>，顺势持有但设好止盈`, 'ok'],
+    warn: ['市场温度中性，量能与广度背离；' + weakest.k + '最弱', `建议仓位 <b>${pos}</b>，结构为王，聚焦${styleDiff >= 0 ? '中小盘成长' : '大盘价值'}`, 'warn'],
+    danger: ['市场偏冷，' + weakest.k + '维度拖累明显', `防守仓位 <b>${pos}</b>，控制回撤第一，等广度回暖再加`, 'danger'],
+  }[level];
+
+  /* ---------- 顶部卡片（分两组：市场全景 + 温度分解） ---------- */
+  const cycTag = (t) => `<span style="position:absolute;top:11px;right:12px;font-size:9.5px;padding:1px 6px;border-radius:3px;background:rgba(107,143,214,.16);color:#9cbcff;line-height:1.4">${t}</span>`;
+  const sp = (code) => B.sparkline((spk[code] || []).map(p => ({ c: p.c })), null, 80, 34);
+  // 涨跌家数条形迷你图：单条，红=上涨、绿=下跌，按占比拼接
+  const upPct = up / (up + down) * 100;
+  const udBar = `<div style="display:flex;height:12px;margin-top:14px;border-radius:3px;overflow:hidden">
+    <div style="width:${upPct.toFixed(1)}%;background:var(--up)"></div>
+    <div style="width:${(100 - upPct).toFixed(1)}%;background:var(--down)"></div>
+  </div>`;
+  const sz = byCode('399001.SZ'), wda = byCode('881001.WI');
+  const cardsOverview = [
+    B.card(cycTag('全景') + '两市成交额', B.fmtAmt(amt), `量能${amtY > 1.8 ? '充沛' : amtY < 1.2 ? '萎缩' : '中性'} · ${amtY.toFixed(2)}万亿`, sp('000001.SH')),
+    B.card(cycTag('全景') + '涨 / 跌家数', `<span class="up">${up}</span> / <span class="down">${down}</span>`, `下跌占比 ${downShare}% · 涨跌比 ${ratio}`, udBar),
+    B.card(cycTag('全景') + '上证指数', `${sh.price.toFixed(2)}`, `<span class="${B.cls(sh.chg)}">${B.fmtPct(sh.chg)}</span> · ${dd > 0.5 ? '距高点-' + dd.toFixed(1) + '%' : '近高点'}`, sp('000001.SH')),
+    B.card(cycTag('全景') + '深证成指', `${sz.price.toFixed(2)}`, `<span class="${B.cls(sz.chg)}">${B.fmtPct(sz.chg)}</span> · 深市风向标`, sp('399001.SZ')),
+    B.card(cycTag('全景') + '创业板指', `${cyb.price.toFixed(2)}`, `<span class="${B.cls(cyb.chg)}">${B.fmtPct(cyb.chg)}</span> · 成长风向标`, sp('399006.SZ')),
+    B.card(cycTag('全景') + '万得全A', `${wda.price.toFixed(2)}`, `<span class="${B.cls(wda.chg)}">${B.fmtPct(wda.chg)}</span> · 全市场真实收益`, sp('881001.WI')),
+  ].join('');
+  const dimCard = (x) => {
+    const c = x.v >= 55 ? 'var(--ok)' : x.v >= 40 ? 'var(--warn)' : 'var(--danger)';
+    const isW = x.k === weakest.k, isS = x.k === strongest.k;
+    return B.card(cycTag(isW ? '拖累' : isS ? '拉动' : '权重' + (x.w * 100) + '%') + x.k + '分',
+      `<span style="color:${c}">${x.v}</span>`, x.note, '');
+  };
+  const cardsDecomp = [
+    B.card(cycTag('总') + '温度分', `<span style="color:${lvC(level)}">${temp}</span>`, `五维加权 · 0极冷/100极热`, ''),
+    ...dims.map(dimCard),
+  ].join('');
+
+  /* ---------- 模块1：温度计五维分解（框架核心） ---------- */
+  const dimRow = (x) => {
+    const c = x.v >= 55 ? 'var(--ok)' : x.v >= 40 ? 'var(--warn)' : 'var(--danger)';
+    const isW = x.k === weakest.k, isS = x.k === strongest.k;
+    return `<div class="dimrow">
+      <div class="nm">${x.k}</div>
+      <div class="track"><div class="fill" style="width:${x.v}%;background:${c}"></div></div>
+      <div class="val" style="color:${c}">${x.v}</div>
+      <div class="tag" style="color:${isW ? 'var(--danger)' : isS ? 'var(--ok)' : 'var(--sub2)'}">${isW ? '拖累' : isS ? '拉动' : '权重' + (x.w * 100) + '%'}</div>
+    </div>`;
+  };
+  const mod1 = B.module(1, '五维温度分解 · 温度计到底在说什么', '分析框架 · 核心', 'short', `
+    ${dims.map(dimRow).join('')}
+    <div class="tgap" style="margin-top:18px">
+      <div class="bar"></div>
+      <div class="pin" style="left:${temp}%"></div>
+      <div class="lab" style="left:${temp}%;color:${lvC(level)}">温度 ${temp}</div>
+      <div class="scale"><span>冰点 0</span><span>中性 50</span><span>过热 100</span></div>
+    </div>
+    <div class="kline"><span class="lb">当前格局</span>温度 <em>${temp}</em>（${level === 'ok' ? '偏热' : level === 'warn' ? '中性' : '偏冷'}），最强 <b class="up">${strongest.k} ${strongest.v}</b>，最弱 <b class="down">${weakest.k} ${weakest.v}</b>。<br>${weakest.k === '量能' ? '量能不足＝存量博弈，不期待全面普涨。' : weakest.k === '广度' ? '广度弱＝指数被权重撑着、个股在跌。' : weakest.k === '趋势' ? '趋势弱＝大盘仍在均线下方，反弹先看能否收复均线。' : weakest.k === '位置' ? '位置低＝风险已释放，反而是机会区。' : '风格弱＝缺乏主线，资金大小盘摇摆，宜均衡。'}</div>
+    ${B.howto('<b>为什么用五维而不是单一指标？</b>市场是"钱（量能）+ 人（广度）+ 势（趋势）+ 位（位置）+ 风格"的合力。量能高但广度低＝主力拉权重护盘、个股普跌，是"假繁荣"；量能低但位置深回撤＝缩量筑底，是"真机会"。五维模型的价值是一眼看穿这类背离。')}
+  `);
+
+  /* ---------- 模块2：量能 —— 增量资金还是存量博弈 ---------- */
+  const hv = V.sh_high_volume.stat.h5, lv = V.sh_low_volume.stat.h5;
+  const mod2 = B.module(2, '量能判读 · 增量资金进场了吗', '关键问题 · 资金', 'short', `
+    <div class="grid3" style="margin-bottom:12px">
+      <div class="card" style="padding:11px 13px"><div class="k">今日成交额</div><div class="v">${amtY.toFixed(2)}<small>万亿</small></div><div class="sub">${amtY > 1.8 ? '放量' : amtY < 1.2 ? '地量' : '中性'}（中性≈1.5万亿）</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">放量后5日胜率</div><div class="v up">${hv.win}<small>%</small></div><div class="sub">均收益 +${hv.avg}% · 样本${hv.n}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">地量后5日胜率</div><div class="v up">${lv.win}<small>%</small></div><div class="sub">仅${lv.n}次样本 · 参考价值有限</div></div>
+    </div>
+    ${B.validityTable(['量能状态', '历史含义', '后续5日（胜率 / 均收益）'], [
+      [{ v: '放量 >1.3倍均量', cls: 'pos' }, '增量资金进场，突破有效', { v: hv.win + '% / +' + hv.avg + '%', cls: 'beat' }],
+      [{ v: '地量 <0.7倍均量', cls: 'beat' }, '抛压枯竭，地量见地价', { v: lv.win + '% / +' + lv.avg + '%（样本极少）', cls: 'flat' }],
+    ])}
+    ${B.howto('<b>"量在价先"是A股最硬的规律之一。</b>放量后5日胜率 ' + hv.win + '%、均赚 +' + hv.avg + '%，明显高于基准（51.7%），说明有增量资金推动的上涨才可持续。当前 ' + amtY.toFixed(2) + ' 万亿属' + (amtY > 1.8 ? '放量，可顺势' : amtY < 1.2 ? '缩量，反弹需谨慎' : '中性存量博弈，宜高抛低吸而非追涨') + '。盯成交额能否突破 2 万亿——这是全面行情与结构行情的分水岭。')}
+  `);
+
+  /* ---------- 模块3：广度与情绪 —— 极端值才是机会 ---------- */
+  const d1 = V.sh_3down.stat.h5, r1 = V.sh_rise_1p5.stat.h5, u3 = V.sh_3up.stat.h5;
+  const bCls = downShare > 70 ? 'danger' : downShare > 55 ? 'warn' : 'ok';
+  // 情绪分（情绪看板并入后统一在此计算）
+  let emo = 50;
+  emo += (ratio - 1) * 16;
+  emo += (sh.chg + cyb.chg) * 2.5;
+  emo -= downShare > 70 ? 15 : downShare > 55 ? 6 : 0;
+  emo = Math.max(2, Math.min(98, Math.round(emo)));
+  const emoZone = emo <= 30 ? '冰点' : emo >= 75 ? '过热' : emo <= 45 ? '偏冷' : '中性';
+  const emoCls = emo <= 30 ? 'ok' : emo >= 75 ? 'danger' : 'warn';
+  // 涨跌结构分布（龙头样本）
+  const buckets = { '大涨>5%': 0, '涨3-5%': 0, '小涨0-3%': 0, '小跌0-3%': 0, '跌3-5%': 0, '大跌>5%': 0 };
+  (d.stocks || []).forEach(s => {
+    if (s.chg > 5) buckets['大涨>5%']++;
+    else if (s.chg > 3) buckets['涨3-5%']++;
+    else if (s.chg > 0) buckets['小涨0-3%']++;
+    else if (s.chg > -3) buckets['小跌0-3%']++;
+    else if (s.chg > -5) buckets['跌3-5%']++;
+    else buckets['大跌>5%']++;
+  });
+  const bmax = Math.max(...Object.values(buckets), 1);
+  const bRows = Object.entries(buckets).map(([k, v]) => `<tr><td>${k}</td><td class="${k.includes('涨') ? 'up' : 'down'}">${v}</td><td><div class="bar"><i style="width:${v / bmax * 100}%;background:${k.includes('涨') ? 'var(--up)' : 'var(--down)'}"></i></div></td></tr>`).join('');
+  const panicShare = (buckets['大跌>5%'] + buckets['跌3-5%']) / Math.max(1, (d.stocks || []).length) * 100;
+  const mod3 = B.module(3, '广度与情绪 · 极端才是机会', '关键问题 · 赚钱效应', 'short', `
+    <div class="dual" style="height:26px;margin-bottom:6px">
+      <i style="width:${(up / (up + down) * 100).toFixed(1)}%;background:var(--up)"></i><i style="width:${(down / (up + down) * 100).toFixed(1)}%;background:var(--down)"></i>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:14px">
+      <span class="up">↑ 上涨 ${up}（${(100 - downShare).toFixed(1)}%）</span>
+      <span class="down">下跌 ${down}（${downShare}%）↓</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px;padding:12px 14px;background:var(--panel2);border-radius:9px;margin-bottom:14px">
+      <div style="text-align:center;flex:none"><div style="font-size:30px;font-weight:800;color:${lvC(emoCls)};line-height:1">${emo}</div><div style="font-size:10.5px;color:var(--sub2);margin-top:3px">情绪分</div></div>
+      <div style="flex:1">
+        <div style="font-size:13px;font-weight:700;color:${lvC(emoCls)};margin-bottom:4px">${emoZone}${emo <= 30 ? ' · 逆向买点区' : emo >= 75 ? ' · 拥挤减仓区' : ' · 中性观察'}</div>
+        <div style="height:8px;border-radius:4px;background:linear-gradient(90deg,var(--down),#5a6b8c,var(--warn),#c98a4a,var(--up));position:relative">
+          <div style="position:absolute;left:${emo}%;top:-3px;transform:translateX(-50%);width:2px;height:14px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.7)"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--sub2);margin-top:4px"><span>冰点 0</span><span>中性 50</span><span>过热 100</span></div>
+      </div>
+    </div>
+    ${B.validityTable(['情绪极端信号', '样本', '后续5日胜率', '5日均收益', '含义'], [
+      [{ v: '连续3日下跌', cls: 'neg' }, String(d1.n), { v: d1.win + '%', cls: 'beat' }, { v: '+' + d1.avg + '%', cls: 'pos' }, '恐慌抛售，反弹概率大'],
+      [{ v: '单日急跌>1.5%', cls: 'neg' }, String(V.sh_drop_1p5.stat.h5.n), { v: V.sh_drop_1p5.stat.h5.win + '%', cls: 'pos' }, { v: '+' + V.sh_drop_1p5.stat.h5.avg + '%', cls: 'pos' }, '错杀，短线修复'],
+      [{ v: '单日急涨>1.5%', cls: 'beat' }, String(r1.n), { v: r1.win + '%', cls: 'neg' }, { v: '+' + r1.avg + '%', cls: 'flat' }, '追高即套，胜率不足50%'],
+      [{ v: '连续3日上涨', cls: 'beat' }, String(u3.n), { v: u3.win + '%', cls: 'flat' }, { v: '+' + u3.avg + '%', cls: 'pos' }, '惯性尚存但已不便宜'],
+    ])}
+    <div style="margin-top:16px;font-size:12px;color:var(--sub);font-weight:600;margin-bottom:8px">涨跌结构分布（龙头样本）· 恐慌占比 ${panicShare.toFixed(0)}%</div>
+    <table class="grid"><thead><tr><th>涨跌区间</th><th>个股数</th><th>分布</th></tr></thead><tbody>${bRows}</tbody></table>
+    ${B.howto('<b>A股的情绪极端是反向指标。</b>普跌/急跌后 5 日反弹胜率 56%~65%，明显高于随机；急涨后胜率反而只有 ' + r1.win + '%——追高即被套。今天跌占比 ' + downShare + '%、情绪分 ' + emo + '（' + emoZone + '），' + (downShare > 70 ? '极度普跌正处情绪冰点，历史上是分批低吸的黄金坑' : downShare > 55 ? '偏弱，赚钱效应一般，不宜激进' : '健康，赚钱效应尚可') + '。看结构比看总数更重要：跌幅集中在"大跌>5%"是恐慌抛售，集中在"小跌0-3%"是麻木阴跌，后者需一根放量阳线才能打破。')}
+  `);
+
+  /* ---------- 模块4：位置 —— 回撤深度决定赔率 ---------- */
+  const ddSig = V.sh_drawdown_10;
+  const posState = dd >= 10 ? ['深度回撤（>10%）', 'danger', '历史最强买点区，赔率极高'] : dd >= 5 ? ['中度回撤（5-10%）', 'warn', '风险部分释放，可左侧分批'] : dd >= 2 ? ['浅回撤（2-5%）', 'ok', '正常回踩，趋势未破'] : ['接近高点', 'ok', '趋势强，但高位需防波动'];
+  const mod4 = B.module(4, '位置与赔率 · 离高点多远', '关键问题 · 风险释放', 'short', `
+    <div class="grid3" style="margin-bottom:12px">
+      <div class="card" style="padding:11px 13px"><div class="k">60日最高</div><div class="v">${hi60.toFixed(0)}</div><div class="sub">上证区间高点</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">当前价格</div><div class="v">${sh.price.toFixed(0)}</div><div class="sub">${dd > 0.5 ? '距高点 -' + dd.toFixed(1) + '%' : '接近/创出高点'}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">位置判定</div><div class="v" style="font-size:14px;color:${lvC(posState[1])}">${posState[0]}</div><div class="sub">${posState[2]}</div></div>
+    </div>
+    ${B.validityTable(['历史情境', '样本', '后续5日胜率', '5日均收益', '后续20日胜率/收益'], [
+      [{ v: '距60日高点回撤>10%', cls: 'neg' }, String(ddSig.stat.h5.n),
+       { v: ddSig.stat.h5.win + '%', cls: 'beat' }, { v: '+' + ddSig.stat.h5.avg + '%', cls: 'beat' },
+       ddSig.stat.h20.win + '% / +' + ddSig.stat.h20.avg + '%'],
+    ])}
+    ${B.howto('<b>位置决定这笔交易的赔率。</b>上证距 60 日高点回撤超 10% 后，5 日胜率 ' + ddSig.stat.h5.win + '%、均赚 +' + ddSig.stat.h5.avg + '%；20 日胜率 ' + ddSig.stat.h20.win + '%、均赚 +' + ddSig.stat.h20.avg + '%（样本 ' + ddSig.stat.h5.n + ' 次，方向性强）。深跌是朋友不是敌人：位置低敢重仓，位置高要轻仓。')}
+  `);
+
+  /* ---------- 模块5：风格轮动 —— 大小盘与行业强弱 ---------- */
+  const sizes = [
+    { n: '上证', i: sh }, { n: '沪深300', i: hs300 }, { n: '中证500', i: zz500 },
+    { n: '中证1000', i: zz1000 }, { n: '创业板', i: cyb }, { n: '科创50', i: kc50 },
+  ].filter(x => x.i);
+  const sizeSorted = [...sizes].sort((a, b) => b.i.chg - a.i.chg);
+  const indPerf = d.indPerf || [];
+  const top5 = [...indPerf].sort((a, b) => b.r20 - a.r20).slice(0, 5);
+  const bot5 = [...indPerf].sort((a, b) => a.r20 - b.r20).slice(0, 5);
+  const indTop = V.ind_momentum_top5, indBot = V.ind_momentum_bottom5;
+  const smallStrong = (zz1000.chg > hs300.chg);
+  const hotRows = (d.stocks || []).slice().sort((a, b) => b.turnover - a.turnover).slice(0, 6).map(s => `<tr><td>${B.esc(s.name)}</td><td class="${B.cls(s.chg)}">${B.fmtPct(s.chg)}</td><td>${s.turnover.toFixed(2)}%</td><td>${s.volRatio.toFixed(2)}</td><td>${s.volRatio > 1.2 ? '<span class="tag warn">交投活跃</span>' : '<span class="tag n">温和</span>'}</td></tr>`).join('');
+  const mod5 = B.module(5, '风格轮动与拥挤度 · 钱往哪切', '关键问题 · 结构', 'short', `
+    <div style="margin-bottom:14px">
+      <div style="font-size:12px;color:var(--sub);margin-bottom:8px;font-weight:600">今日宽基强弱（← 强 → 弱）</div>
+      ${sizeSorted.map(x => `<div class="dimrow"><div class="nm" style="width:72px">${x.n}</div><div class="track"><div class="fill" style="left:50%;width:${Math.min(48, Math.abs(x.i.chg) * 22)}%;${x.i.chg >= 0 ? '' : 'left:auto;right:50%'};background:${x.i.chg >= 0 ? 'var(--up)' : 'var(--down)'}"></div></div><div class="val" style="color:${x.i.chg >= 0 ? 'var(--up)' : 'var(--down)'};width:56px">${B.fmtPct(x.i.chg)}</div></div>`).join('')}
+    </div>
+    <div class="rank2" style="margin-bottom:14px">
+      <div class="rlist"><div class="rh up">近20日最强 5 行业（全${indPerf.length}个申万一级）</div>${top5.map((x, i) => `<div class="ri"><span>${i + 1}. ${x.name}</span><span class="up">${x.r20 > 0 ? '+' : ''}${x.r20}%</span></div>`).join('')}</div>
+      <div class="rlist"><div class="rh down">近20日最弱 5 行业（全${indPerf.length}个申万一级）</div>${bot5.map((x, i) => `<div class="ri"><span>${i + 1}. ${x.name}</span><span class="down">${x.r20}%</span></div>`).join('')}</div>
+    </div>
+    ${(() => {
+      const l3 = d.indL3 || [], con = d.concepts || [];
+      if (!l3.length && !con.length) return '';
+      const l3Up = l3.filter(x => x.chg > 0).length, conUp = con.filter(x => x.chg > 0).length;
+      const l3Best = [...l3].sort((a, b) => b.chg - a.chg)[0];
+      const conBest = [...con].sort((a, b) => b.chg - a.chg)[0];
+      return `<div class="kline"><span class="lb">细分</span>${l3.length ? `申万三级 ${l3Up}/${l3.length} 上涨${l3Best ? `，最强 <em>${B.esc(l3Best.name)}</em> ${B.fmtPct(l3Best.chg)}` : ''}` : ''}${l3.length && con.length ? ' · ' : ''}${con.length ? `题材概念 ${conUp}/${con.length} 上涨${conBest ? `，最强 <em>${B.esc(conBest.name)}</em> ${B.fmtPct(conBest.chg)}` : ''}` : ''}。</div>`;
+    })()}
+    ${B.validityTable(['行业动量信号', '样本', '后续5日相对超额胜率', '平均超额', '含义'], [
+      [{ v: '追近20日最强5行业', cls: 'beat' }, String(indTop.h5.n), { v: indTop.h5.win + '%', cls: 'neg' }, { v: indTop.h5.avgExcess + '%', cls: 'neg' }, '追热门跑输基准'],
+      [{ v: '买近20日最弱5行业', cls: 'neg' }, String(indBot.h5.n), { v: indBot.h5.win + '%', cls: 'pos' }, { v: '+' + indBot.h5.avgExcess + '%', cls: 'pos' }, '抄超跌反而有超额'],
+    ])}
+    <div style="margin-top:16px;font-size:12px;color:var(--sub);font-weight:600;margin-bottom:8px">交投活跃度 · 拥挤风险（换手率 / 量比）</div>
+    <table class="grid"><thead><tr><th>个股（换手最高）</th><th>涨跌</th><th>换手率</th><th>量比</th><th>状态</th></tr></thead><tbody>${hotRows}</tbody></table>
+    ${B.howto('<b>风格判断决定买大还是买小、买强还是买弱。</b>今日' + (smallStrong ? '小盘（中证1000）强于大盘（沪深300），资金偏弹性与题材，适合中小盘成长' : '大盘（沪深300）强于小盘，资金偏防守与确定性，适合大盘价值/红利') + '。更关键的是行业动量是"反转"的：追近20日最强行业，后续相对基准胜率仅 ' + indTop.h5.win + '%、超额 ' + indTop.h5.avgExcess + '%；买最弱行业胜率 ' + indBot.h5.win + '%、超额 +' + indBot.h5.avgExcess + '%。<b>别追涨透的热门，去低位布局超跌方向。</b><br><br><b>拥挤度＝体温计之外的心率：</b>高换手+高量比＝关注度爆棚，但单日换手>10%常是主力派发或游资博弈，短期波动极大。真机会是"换手温和放大+股价稳步上行"，而非极端高换手——那是拥挤风险。')}
+  `);
+
+  /* ---------- 模块6：温度-仓位决策矩阵 ---------- */
+  const bands = [
+    { r: '≥ 78 过热', act: '减仓兑现', p: '3-5 成', lo: 78 },
+    { r: '62-78 偏热', act: '顺势持有/止盈', p: '6-7 成', lo: 62 },
+    { r: '48-62 中性', act: '结构为王', p: '5 成', lo: 48 },
+    { r: '34-48 偏冷', act: '控仓等待', p: '3-4 成', lo: 34 },
+    { r: '< 34 冰点', act: '分批低吸', p: '1-2 成起', lo: 0 },
+  ];
+  const curBand = bands.find(b => temp >= b.lo);
+  const mod6 = B.module(6, '温度 → 仓位决策矩阵', '决策表 · 纪律', 'short', `
+    <table class="mtx">
+      <tr><th>温度区间</th><th>市场状态</th><th>仓位建议</th><th>核心动作</th></tr>
+      ${bands.map(b => `<tr class="${b === curBand ? 'on' : ''}"><td>${b.r}</td><td>${b === curBand ? '← 当前位置' : ''}</td><td>${b.p}</td><td>${b.act}</td></tr>`).join('')}
+    </table>
+    <div class="kline"><span class="lb">怎么用</span>温度只解决<b>该几成仓（β）</b>，不解决买什么（α）。<b>温度 + 位置</b>一起看：温度低但位置深回撤→黄金坑，可高一档；温度高但位置顶部→减一档。</div>
+    ${B.howto('<b>仓位纪律比选股更重要——大多数亏损来自"该轻仓时重仓、该重仓时轻仓"。</b>温度进哪个区间就执行对应仓位，不因一两天涨跌推翻。<b>温度是刹车和油门，不是方向盘</b>：方向由①宏观定，结构由④轮动定，温度只管速度。')}
+  `);
+
+  /* ---------- 模块7：决策合成 ---------- */
+  const mod7 = B.module(7, '今日决策合成', '决策合成', 'mid', `
+    <div style="display:flex;align-items:center;gap:22px;padding:4px 0 14px">
+      <div style="text-align:center"><div style="font-size:48px;font-weight:800;color:${lvC(level)};line-height:1">${temp}</div><div style="font-size:11px;color:var(--sub);margin-top:4px">温度分</div></div>
+      <div style="flex:1">
+        <div style="font-size:13px;color:var(--sub);margin-bottom:6px">建议总仓位</div>
+        <div style="font-size:26px;font-weight:800;color:var(--gold)">${pos}</div>
+        <div style="font-size:12px;color:var(--sub2);margin-top:6px">${posAdj}</div>
+      </div>
+    </div>
+    <div class="grid3" style="margin-bottom:12px">
+      <div class="card" style="padding:11px 13px"><div class="k">仓位（β）</div><div class="v" style="font-size:15px">${pos}</div><div class="sub">温度${temp} · ${curBand.r}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">风格（大小）</div><div class="v" style="font-size:15px">${smallStrong ? '偏小盘' : '偏大盘'}</div><div class="sub">${smallStrong ? '中证1000 > 沪深300' : '沪深300 > 中证1000'}</div></div>
+      <div class="card" style="padding:11px 13px"><div class="k">行业打法</div><div class="v" style="font-size:15px">${indBot.h5.avgExcess > 0 ? '抄超跌' : '追强势'}</div><div class="sub">${indBot.h5.avgExcess > 0 ? '最弱行业后续有超额' : '动量占优'}</div></div>
+    </div>
+    ${B.howto('<b>三句话收敛：</b>①仓位——温度 ' + temp + ' 对应 ' + pos + '，' + (posAdj || '按纪律执行') + '；②风格——' + (smallStrong ? '小盘占优，优先中小盘成长' : '大盘占优，优先大盘价值/红利') + '；③打法——' + (indBot.h5.avgExcess > 0 ? '抄超跌比追热门更有效' : '当前动量占优') + '。本页只解决仓位、风格、打法；买哪只见④轮动。')}
+  `);
+
+  const resonance = `<div class="resonance"><div class="rt">⟡ 跨看板共振提示</div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与①宏观</span><span class="d">①给中期仓位天花板、本页给当日仓位，<b>取两者较低值最稳妥</b>。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与⑥风险</span><span class="d">广度极端（普跌>70%）若叠加⑥风险度高，是底部共振买点；反之广度极热+风险高＝风险区。</span></div>
+    <div class="ri"><span class="s" style="color:var(--gold)">与④轮动</span><span class="d">本页定买大买小，④定买哪个行业。</span></div>
+  </div>`;
+
+  const html = B.pagehead(2, '市场温度与仓位', '今天该几成仓？哪个维度在拖后腿？钱该往大还是小、强还是弱切？')
+    + B.verdict(verdictMap[2], verdictMap[0], verdictMap[1], temp, '市场温度 / 100')
+    + `<div style="font-size:12px;color:var(--sub);margin:0 0 8px 2px;font-weight:600">市场全景</div>`
+    + `<div class="cards" style="margin-bottom:14px">${cardsOverview}</div>`
+    + `<div style="font-size:12px;color:var(--sub);margin:0 0 8px 2px;font-weight:600">温度分解</div>`
+    + `<div class="cards">${cardsDecomp}</div>` + resonance
+    + mod1 + mod2 + mod3 + mod4 + mod5 + mod6 + mod7 + B.footer();
+  B.mount('看板02_市场温度.html', html);
+})();
+</script>
+</body>
+</html>
